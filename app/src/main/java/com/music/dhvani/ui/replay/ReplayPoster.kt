@@ -393,7 +393,7 @@ private fun drawHeader(
     // card carry it. Without it the one artefact of this app that ends up in
     // somebody else's chat was the only place the logo didn't appear.
     val wordWidth = brand.measureText("Dhvani Music")
-    drawLogo(canvas, context, POSTER_W - MARGIN - wordWidth - LOGO_GAP, 132f)
+    drawLogo(canvas, context, POSTER_W - MARGIN - wordWidth - LOGO_GAP - 16f, 132f)
 
     val credit = listOfNotNull(
         holder.ifBlank { DEFAULT_HOLDER },
@@ -649,12 +649,12 @@ private fun drawRuns(
  */
 private fun drawLogo(canvas: Canvas, context: Context, right: Float, baseline: Float) {
     val logo = runCatching {
-        ResourcesCompat.getDrawable(context.resources, R.drawable.ic_logo, null)
+        ResourcesCompat.getDrawable(context.resources, R.mipmap.ic_launcher, null)
     }.getOrNull() ?: return
-    val left = right - LOGO_W
-    val top = baseline - LOGO_H
-    logo.setTint(0xE6FFFFFF.toInt())
-    logo.setBounds(left.toInt(), top.toInt(), (left + LOGO_W).toInt(), (top + LOGO_H).toInt())
+    val size = maxOf(LOGO_W, LOGO_H)
+    val left = right - size
+    val top = baseline - size + 6f
+    logo.setBounds(left.toInt(), top.toInt(), (left + size).toInt(), (top + size).toInt())
     logo.draw(canvas)
 }
 

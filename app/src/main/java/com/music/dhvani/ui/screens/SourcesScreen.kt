@@ -762,9 +762,17 @@ private fun SourceRow(
 ) {
     val isEnabled = config.enabled
     val isBuiltin = config.kind == SourceKind.JIOSAAVN || config.kind == SourceKind.YOUTUBE || config.kind == SourceKind.MONOCHROME
+    val isOutputHiResCapable by AppSettings.isOutputHiResCapable.collectAsStateWithLifecycle()
+    val autoLosslessByOutput by AppSettings.autoLosslessByOutput.collectAsStateWithLifecycle()
+    val needsLosslessOutput = isEnabled && config.kind.canServeLossless && autoLosslessByOutput && !isOutputHiResCapable
 
-    val statusInfo = remember(health, config) {
+    val statusInfo = remember(health, config, needsLosslessOutput) {
         when {
+            needsLosslessOutput -> SourceStatusDisplay(
+                "Needs a lossless output · use a lossless supported device",
+                Color(0xFFF87171),
+                isError = true,
+            )
             !config.isComplete -> SourceStatusDisplay("Tap to finish setting up", Color(0xFFFBBF24), isError = true)
             health is SourceHealth.Ok -> {
                 val rawDetail = health.detail.orEmpty().trim()

@@ -1,6 +1,8 @@
 package com.music.dhvani.ui.player
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -19,10 +21,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -34,13 +41,18 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.music.dhvani.data.settings.MixBlend
+import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.cos
 
 /**
  * Apple Music's scrubber: a hairline capsule with no thumb knob, which
  * thickens under your finger and settles back when you let go. Material's
- * Slider can't be shaped like this  it always draws a thumb and a tall
- * track  so this is drawn directly.
- */@Composable
+ * Slider can't be shaped like this — it always draws a thumb and a tall
+ * track — so this is drawn directly.
+ */
+@Composable
 fun ThinSlider(
     value: Float,
     onValueChange: (Float) -> Unit,
@@ -50,26 +62,29 @@ fun ThinSlider(
     showOverdriveNotch: Boolean = false,
     overdriveColor: Color = Color(0xFFFF5722),
     /**
-     * Sends a sheen travelling along the played portion for as long as it is
-     * true. Reserved for a transition that genuinely mixed — see
-     * [com.music.dhvani.data.settings.AppSettings.smartMixInProgress].
+     * Sends a sheen travelling along the bar for as long as it is true.
      */
     mixing: Boolean = false,
+    mixPulse: MixPulse? = null,
     /**
      * Span of the track, as fractions of its duration, that the next Automix
      * transition is planned to occupy. Drawn as a brighter stretch of the
      * unplayed bar so the mix is visible before it arrives.
      */
     transitionWindow: ClosedFloatingPointRange<Float>? = null,
-    idleHeight: Dp = 7.dp,
-    activeHeight: Dp = 12.dp,
+    idleHeight: Dp = 6.dp,
+    activeHeight: Dp = 10.dp,
     activeColor: Color = Color.White.copy(alpha = 0.92f),
     inactiveColor: Color = Color.White.copy(alpha = 0.26f),
     /** Halfway between the two track colours: visible against unplayed, invisible under played. */
     markerColor: Color = Color.White.copy(alpha = 0.5f),
     /** How far the stream has buffered ahead: drawn as a translucent white bar, YouTube-style. */
     bufferedValue: Float = 0f,
-    bufferedColor: Color = Color.White.copy(alpha = 0.38f),
+    bufferedColor: Color = Color(0xFF666666),
+    /** Colour-dodges the bar into what is behind it (Apple Music / BitChord cover glow effect). */
+    vibrant: Boolean = false,
+    /** Optional luminous gradient brush for the active fill (zero-overhead cover glow). */
+    activeBrush: Brush? = null,
 ) {
     var dragging by remember { mutableStateOf(false) }
     val height by animateDpAsState(
@@ -88,9 +103,6 @@ fun ThinSlider(
             .fillMaxWidth()
             // Generous invisible touch target — the visible bar is only ~7dp.
             .height(activeHeight + 22.dp)
-            // One gesture loop for both taps and drags. Two separate detectors
-            // — a drag one plus a tap one — meant taps never landed: the drag
-            // detector took the pointer and a tap has no drag to report.
             .pointerInput(valueRange) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -125,7 +137,8 @@ fun ThinSlider(
         Canvas(
             Modifier
                 .fillMaxWidth()
-                .height(height),
+                .height(height)
+                .vibrantChrome(vibrant),
         ) {
             val radius = CornerRadius(size.height / 2f)
             drawRoundRect(color = inactiveColor, cornerRadius = radius)
@@ -142,22 +155,39 @@ fun ThinSlider(
                     )
                 }
             }
-            // Between the two track colours, and drawn *under* the played fill:
-            // once the playhead reaches the window the transition is no longer
-            // upcoming, and the ordinary progress colour taking it over is what
-            // says so.
+
+            // Automix & Crossfade upcoming transition window:
             transitionWindow?.let { window ->
                 val from = size.width * ((window.start - valueRange.start) / rangeSpan).coerceIn(0f, 1f)
                 val to = size.width * ((window.endInclusive - valueRange.start) / rangeSpan).coerceIn(0f, 1f)
-                if (to > from) {
-                    val rawWidth = to - from
-                    val markerWidth = rawWidth.coerceAtLeast(size.height * 0.75f)
-                    val markerRadius = CornerRadius(minOf(size.height / 2f, markerWidth / 2f))
+                val rawSpan = to - from
+                if (rawSpan > 0f) {
+                    val span = rawSpan.coerceAtLeast(8.dp.toPx())
+                    val markerRadius = CornerRadius(size.height / 2f, size.height / 2f)
+
+                    // 1. Distinct illuminated transition blend zone
                     drawRoundRect(
-                        color = markerColor,
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.50f),
+                                Color.White.copy(alpha = 0.25f),
+                            ),
+                            startX = from,
+                            endX = from + span,
+                        ),
                         topLeft = Offset(from, 0f),
-                        size = Size(markerWidth, size.height),
+                        size = Size(span, size.height),
                         cornerRadius = markerRadius,
+                    )
+
+                    // 2. Crisp start notch / cue pin at the transition boundary
+                    val notchWidth = 2.5.dp.toPx()
+                    val notchHeight = size.height
+                    drawRoundRect(
+                        color = Color.White.copy(alpha = 0.95f),
+                        topLeft = Offset(from - notchWidth / 2f, 0f),
+                        size = Size(notchWidth, notchHeight),
+                        cornerRadius = CornerRadius(notchWidth / 2f, notchWidth / 2f),
                     )
                 }
             }
@@ -174,10 +204,12 @@ fun ThinSlider(
                 )
             }
 
-            val progressFrac = ((value - valueRange.start) / rangeSpan).coerceIn(0f, 1f)
-            val filled = size.width * progressFrac
+            val cover = if (dragging) 0f else mixPulse?.cover ?: if (mixing) 0.25f else 0f
+            val base = ((value - valueRange.start) / rangeSpan).coerceIn(0f, 1f)
+            val fraction = base + (1f - base) * cover
+            val filled = size.width * fraction
 
-            if (filled > 0f && !mixing) {
+            if (filled > 0f) {
                 if (showOverdriveNotch && valueRange.endInclusive > 1.0f && value > 1.0f) {
                     val normalFrac = ((1.0f - valueRange.start) / rangeSpan).coerceIn(0f, 1f)
                     val normalWidth = size.width * normalFrac
@@ -198,84 +230,111 @@ fun ThinSlider(
                         )
                     }
                 } else {
-                    drawRoundRect(
-                        color = activeColor,
-                        size = Size(filled.coerceAtLeast(size.height), size.height),
-                        cornerRadius = radius,
-                    )
+                    val alpha = if (dragging) activeColor.alpha else mixPulse?.alpha(activeColor.alpha) ?: activeColor.alpha
+                    if (activeBrush != null) {
+                        drawRoundRect(
+                            brush = activeBrush,
+                            alpha = alpha,
+                            size = Size(filled.coerceAtLeast(size.height), size.height),
+                            cornerRadius = radius,
+                        )
+                    } else {
+                        drawRoundRect(
+                            color = activeColor.copy(alpha = alpha),
+                            size = Size(filled.coerceAtLeast(size.height), size.height),
+                            cornerRadius = radius,
+                        )
+                    }
                 }
             }
-        }
-        // Composed only while mixing, rather than drawn conditionally inside the
-        // Canvas above: an infinite transition keeps requesting frames for as
-        // long as it exists, so the cheap way to stop it costing anything is for
-        // it not to exist. AnimatedVisibility keeps it alive through the exit
-        // fade, so the sheen dies away with the transition instead of vanishing
-        // on the frame the mix ends.
-        AnimatedVisibility(
-            visible = mixing,
-            enter = fadeIn(tween(durationMillis = 420)),
-            exit = fadeOut(tween(durationMillis = 520)),
-        ) {
-            MixSheen(height = height)
         }
     }
 }
 
 /**
- * A single soft highlight travelling the length of the bar, over and over,
- * while two tracks are being mixed.
- *
- * Drawn as a moving gradient rather than an opacity pulse because a pulse reads
- * as "loading"  the thing every shimmer in every app means  and this is the
- * opposite claim: not that the app is waiting, but that it is doing something.
- * Motion along the bar also points the same way the music is going.
- *
- * Sweeps the **whole** bar rather than the played portion, which the first
- * version did and which made it invisible twice over. A transition happens in
- * the opening seconds of the incoming track, so the played portion is then a
- * few percent of the width  a highlight travelling across that is a flicker at
- * the far left. And the played portion is already white at 0.92 alpha, so white
- * at 0.55 over it resolves to 0.96: the same hue, four percent brighter. The
- * unplayed track sits at 0.26, and that is where a white band actually reads.
+ * MixPulse beat clock and breathing animation matching BitChord:
+ * Pulses the active slider bar and the "Mixing" text label on the exact beat.
  */
-@Composable
-private fun MixSheen(height: Dp) {
-    val transition = rememberInfiniteTransition(label = "mixSheen")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            // Long enough to read as a sweep rather than a flicker, and slow
-            // enough not to compete with the music for attention.
-            animation = tween(durationMillis = 500, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "mixSheenPhase",
-    )
-    Canvas(
-        Modifier
-            .fillMaxWidth()
-            .height(height),
-    ) {
-        val band = size.width * BAND_FRACTION
-        // Travels from fully off the left edge to fully off the right, so the
-        // highlight enters and leaves rather than materialising mid-bar.
-        val centre = -band + (size.width + band * 2f) * phase
-        drawRoundRect(
-            brush = Brush.linearGradient(
-                colorStops = arrayOf(
-                    0f to Color.Transparent,
-                    0.5f to Color.White.copy(alpha = 0.95f),
-                    1f to Color.Transparent,
-                ),
-                start = Offset(centre - band / 2f, 0f),
-                end = Offset(centre + band / 2f, 0f),
-            ),
-            cornerRadius = CornerRadius(size.height / 2f),
-        )
+class MixPulse internal constructor(private val blend: () -> MixBlend?) {
+    val active: Boolean by derivedStateOf { blend() != null }
+    internal val playing: Boolean by derivedStateOf { blend()?.playing == true }
+
+    internal val coverAnim = Animatable(0f)
+    internal val depthAnim = Animatable(0f)
+    internal var level by mutableFloatStateOf(0f)
+
+    internal var phase = 0.0
+    internal var locked = false
+
+    val cover: Float get() = coverAnim.value
+
+    fun alpha(fullAlpha: Float, restShare: Float = PULSE_REST): Float {
+        val rest = fullAlpha * restShare
+        val pulsed = rest + (fullAlpha - rest) * level
+        return fullAlpha + (pulsed - fullAlpha) * depthAnim.value
     }
+
+    internal fun blendNow(): MixBlend? = blend()
 }
 
-/** Width of the travelling highlight, as a fraction of the whole bar. */
-private const val BAND_FRACTION = 0.7f
+@Composable
+fun rememberMixPulse(mixBlend: () -> MixBlend?, enabled: Boolean = true): MixPulse {
+    val current by rememberUpdatedState(mixBlend)
+    val pulse = remember { MixPulse { current() } }
+    val active = pulse.active
+    val playing = pulse.playing
+    LaunchedEffect(active, playing, enabled) {
+        launch {
+            pulse.coverAnim.animateTo(
+                if (active) 1f else 0f,
+                tween(durationMillis = COVER_MS, easing = FastOutSlowInEasing),
+            )
+        }
+        launch {
+            pulse.depthAnim.animateTo(
+                if (active && playing && enabled) 1f else 0f,
+                tween(durationMillis = PULSE_FADE_MS, easing = FastOutSlowInEasing),
+            )
+        }
+        if (!enabled) return@LaunchedEffect
+
+        var last = System.nanoTime()
+        while ((active && playing) || pulse.depthAnim.value > 0f) {
+            withFrameNanos {
+                val now = System.nanoTime()
+                val dt = (now - last).coerceIn(0L, MAX_FRAME_NANOS)
+                last = now
+                val blend = pulse.blendNow()
+                val beatNanos = blend?.beatMs?.takeIf { it > 0f }?.let { it * 1_000_000.0 }
+                var phase = pulse.phase
+                if (beatNanos != null && blend != null) {
+                    phase += dt / beatNanos
+                    val target = Math.floorMod(now - blend.beatAnchorNanos, beatNanos.toLong()) / beatNanos
+                    val error = ((target - phase) % 1.0 + 1.5) % 1.0 - 0.5
+                    phase += if (pulse.locked) error * PHASE_PULL else error
+                    pulse.locked = true
+                } else {
+                    phase += dt / BREATH_NANOS
+                    if (blend != null) pulse.locked = false
+                }
+                phase -= kotlin.math.floor(phase)
+                pulse.phase = phase
+                pulse.level = beatShape(phase.toFloat())
+            }
+        }
+        pulse.locked = false
+    }
+    return pulse
+}
+
+private const val COVER_MS = 700
+private const val PULSE_FADE_MS = 900
+private const val PULSE_REST = 0.1f
+private const val PHASE_PULL = 0.06
+private const val BREATH_NANOS = 1_800_000_000.0
+private const val MAX_FRAME_NANOS = 100_000_000L
+
+private fun beatShape(phase: Float): Float {
+    val c = 0.5f + 0.5f * cos(2f * PI.toFloat() * phase)
+    return c * c
+}

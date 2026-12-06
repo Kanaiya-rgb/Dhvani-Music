@@ -225,6 +225,12 @@ abstract class MediaWidget : AppWidgetProvider() {
                     if (snapshot.artist.isBlank()) View.GONE else View.VISIBLE,
                 )
             }
+            if (layout == R.layout.widget_media_turntable) {
+                views.setTextViewText(R.id.widget_lyric_1, snapshot.lyric1)
+                views.setTextViewText(R.id.widget_lyric_2, snapshot.lyric2)
+                views.setTextViewText(R.id.widget_lyric_3, snapshot.lyric3)
+                views.setTextViewText(R.id.widget_lyric_4, snapshot.lyric4)
+            }
 
             views.setImageViewResource(
                 R.id.widget_toggle,

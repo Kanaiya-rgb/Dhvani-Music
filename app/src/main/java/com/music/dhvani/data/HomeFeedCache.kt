@@ -47,7 +47,7 @@ object HomeFeedCache {
      * to prevent corrupted state on sudden termination.
      */
     fun save(context: Context, shelves: List<HomeShelf>) {
-        if (shelves.isEmpty()) return
+        if (shelves.size < 2) return // Don't overwrite cache with incomplete 1-shelf feed
         scope.launch {
             runCatching {
                 val cacheDir = context.cacheDir

@@ -9,7 +9,7 @@ import com.music.dhvani.data.sources.TrackMatcher
 
 
 /** Most AutoPlay-suggested tracks kept queued ahead of the current one at once. */
-const val MAX_QUEUED_AUTOPLAY = 10
+const val MAX_QUEUED_AUTOPLAY = 25
 
 /**
  * Finds the YouTube id that should seed AutoPlay for a song. Module tracks do not

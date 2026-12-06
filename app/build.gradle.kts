@@ -57,8 +57,8 @@ android {
         // Haze falls back to a translucent scrim below that.
         minSdk = 26
         targetSdk = 36
-        versionCode = 45
-        versionName = "3.0.1"
+        versionCode = 46
+        versionName = "3.0.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -72,9 +72,9 @@ android {
         // Spotify SP_DC token supplied locally and never committed to version control
         buildConfigField("String", "DEFAULT_SPOTIFY_SPDC_TOKEN", "\"${spotifySpdcToken.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
 
-        // Support all architectures: 64-bit (arm64-v8a), 32-bit (armeabi-v7a for Android Go devices like itel), and emulators (x86, x86_64)
+        // Support real Android devices: 64-bit (arm64-v8a) and 32-bit (armeabi-v7a for Android Go devices)
         ndk {
-            abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+            abiFilters += listOf("armeabi-v7a", "arm64-v8a")
         }
     }
 
@@ -198,7 +198,6 @@ val newPipeExtractorStripped = tasks.register<org.gradle.api.tasks.bundling.Jar>
 }
 
 dependencies {
-    debugImplementation("com.android.tools.studio.leakcanary:leakcanary:1.0.0")
     // ---- Compose (Material 3) ----
     val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
     implementation(composeBom)
@@ -293,6 +292,9 @@ dependencies {
 
     // ---- Background Update Worker ----
     implementation("androidx.work:work-runtime-ktx:2.9.1")
+
+    // ---- AutoMix: on-device beat and vocal models (ONNX Runtime) ----
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.28.0")
 
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")

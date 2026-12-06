@@ -1,5 +1,7 @@
 package com.music.dhvani.ui.replay
 
+import androidx.compose.ui.graphics.asImageBitmap
+
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -247,7 +249,7 @@ fun ReplayStories(
  * edge of the screen on the exact devices most likely to be running this.
  */
 @Composable
-private fun StoryFrame(content: @Composable () -> Unit) {
+internal fun StoryFrame(content: @Composable () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         val fitsByWidth = maxWidth / maxHeight < STORY_ASPECT
         Box(
@@ -399,12 +401,26 @@ private fun StoryChrome(
                 modifier = Modifier.weight(1f),
             )
             // The mark and the word together, the way the card carries it.
-            Icon(
-                painter = painterResource(R.drawable.ic_logo),
-                contentDescription = null,
-                tint = Color.White.copy(alpha = 0.9f),
-                modifier = Modifier.size(width = 26.dp, height = 17.dp),
-            )
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            val appIconBitmap = remember(ctx) {
+                androidx.core.content.ContextCompat.getDrawable(ctx, R.mipmap.ic_launcher)
+                    ?.let { d ->
+                        val bmp = android.graphics.Bitmap.createBitmap(64, 64, android.graphics.Bitmap.Config.ARGB_8888)
+                        val canvas = android.graphics.Canvas(bmp)
+                        d.setBounds(0, 0, 64, 64)
+                        d.draw(canvas)
+                        bmp.asImageBitmap()
+                    }
+            }
+            if (appIconBitmap != null) {
+                androidx.compose.foundation.Image(
+                    bitmap = appIconBitmap,
+                    contentDescription = null,
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clip(RoundedCornerShape(5.dp)),
+                )
+            }
             Spacer(Modifier.width(7.dp))
             Text(
                 text = "Dhvani Music",
@@ -417,7 +433,7 @@ private fun StoryChrome(
 }
 
 @Composable
-private fun Segment(fraction: Float, modifier: Modifier = Modifier) {
+internal fun Segment(fraction: Float, modifier: Modifier = Modifier) {
     Box(
         modifier
             .height(2.5.dp)
@@ -756,7 +772,7 @@ private fun RecapLine(label: String, value: String) {
 // -- Pieces ------------------------------------------------------------------
 
 @Composable
-private fun Cover(
+internal fun Cover(
     url: String?,
     fallbackText: String,
     size: Dp,
@@ -853,7 +869,7 @@ private fun ArtworkCollage(summary: ReplaySummary, modifier: Modifier = Modifier
 }
 
 /** [this] with every colour turned [degrees] around the wheel, tone untouched. */
-private fun MeshPalette.rotated(degrees: Float): MeshPalette {
+internal fun MeshPalette.rotated(degrees: Float): MeshPalette {
     if (degrees == 0f) return this
     return MeshPalette(
         colors.map { color ->
@@ -885,4 +901,4 @@ private const val STORY_ASPECT = 9f / 16f
 private const val PAGE_MILLIS = 6_000f
 
 /** The share of the width that means "back"  the left edge, as everywhere else. */
-private const val BACK_ZONE = 0.32f
+internal const val BACK_ZONE = 0.32f

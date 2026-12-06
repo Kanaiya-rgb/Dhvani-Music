@@ -194,7 +194,7 @@ fun ReplayShareSheet(
 }
 
 @Composable
-private fun ShareAction(
+internal fun ShareAction(
     label: String,
     icon: ImageVector,
     /** The one that sends it, which is the one that should be reached for. */
@@ -238,7 +238,7 @@ private fun ShareAction(
     }
 }
 
-private fun sendIntent(uri: Uri) = Intent(Intent.ACTION_SEND)
+internal fun sendIntent(uri: Uri) = Intent(Intent.ACTION_SEND)
     .setType(MIME)
     .putExtra(Intent.EXTRA_STREAM, uri)
     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -251,7 +251,7 @@ private fun sendIntent(uri: Uri) = Intent(Intent.ACTION_SEND)
  * what lets the read grant travel with the intent and expire with it  the other
  * app gets this one picture and nothing else in the folder.
  */
-private suspend fun cacheForSharing(context: Context, bitmap: Bitmap): Uri? =
+internal suspend fun cacheForSharing(context: Context, bitmap: Bitmap, fileName: String = "replay.png"): Uri? =
     withContext(Dispatchers.IO) {
     runCatching {
         val folder = File(context.cacheDir, SHARE_FOLDER).apply { mkdirs() }
@@ -272,7 +272,7 @@ private suspend fun cacheForSharing(context: Context, bitmap: Bitmap): Uri? =
  * assumed: on an older device it can fail on a permission this app doesn't ask
  * for until a download is started.
  */
-private suspend fun saveToGallery(
+internal suspend fun saveToGallery(
     context: Context,
     bitmap: Bitmap,
     label: String,

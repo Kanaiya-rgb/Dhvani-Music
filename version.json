@@ -1,8 +1,8 @@
 {
-  "version": "3.0.1",
-  "versionCode": 45,
-  "releaseUrl": "https://github.com/Kanaiya-rgb/Dhvani-Releases/releases/tag/v3.0.1",
-  "apkUrl": "https://github.com/Kanaiya-rgb/Dhvani-Releases/releases/download/v3.0.1/DhvaniMusic-v3.0.1.apk",
-  "sizeBytes": 44468505,
-  "notes": "v3.0.1: Critical bug fixes for playback buffer stalls, audio pipeline routing, lossless track matching accuracy, and overall stability improvements."
+  "version": "3.0.2",
+  "versionCode": 46,
+  "releaseUrl": "https://github.com/Kanaiya-rgb/Dhvani-Releases/releases/tag/v3.0.2",
+  "apkUrl": "https://github.com/Kanaiya-rgb/Dhvani-Releases/releases/download/v3.0.2/DhvaniMusic-v3.0.2.apk",
+  "sizeBytes": 89151311,
+  "notes": "v3.0.2: Auto backup and downloaded-data backup are enabled by default for new installs."
 }

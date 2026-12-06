@@ -1,11 +1,15 @@
 package com.music.dhvani.data.lyrics
 
+import android.content.Context
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 
@@ -95,6 +99,10 @@ object LyricsRepository {
             lyricsCache[videoId]?.let { cached ->
                 return@coroutineScope cached.result
             }
+            loadFromDisk(videoId)?.let { diskResult ->
+                lyricsCache[videoId] = CacheEntry(diskResult)
+                return@coroutineScope diskResult
+            }
         }
 
         val sequence = order.filter { it in sources } +
@@ -168,6 +176,7 @@ object LyricsRepository {
             val best = lineSyncedResult ?: estimatedResult ?: plainResult
             if (best != null && videoId.isNotBlank()) {
                 lyricsCache[videoId] = CacheEntry(best)
+                saveToDisk(videoId, best)
             }
             best
         } finally {
@@ -199,7 +208,6 @@ object LyricsRepository {
             })
             LyricsSource.LYRICS_PLUS -> LyricsPlus.lyrics(title, artist, durationMs, album, isrc)
             LyricsSource.MEGALOBIZ -> Megalobiz.lyrics(title, artist, durationMs)
-            LyricsSource.MUSIXMATCH -> Musixmatch.lyrics(title, artist, durationMs)
             LyricsSource.YOUTUBE_TRANSCRIPT -> YouTubeTranscriptLyrics.lyrics(videoId)
             LyricsSource.YOUTUBE_MUSIC -> YouTubeMusicLyrics.lyrics(videoId)
             LyricsSource.LRCLIB -> LrcLib.lyrics(title, artist, durationMs)
@@ -314,13 +322,108 @@ object LyricsRepository {
         },
     )
 
-    fun hasCached(videoId: String): Boolean = videoId.isNotBlank() && lyricsCache.containsKey(videoId)
+    private var cacheDir: File? = null
 
-    fun getCached(videoId: String): LyricsRepository.Result? = if (videoId.isBlank()) null else lyricsCache[videoId]?.result
+    fun init(context: Context) {
+        val dir = File(context.cacheDir, "lyrics_cache")
+        if (!dir.exists()) dir.mkdirs()
+        cacheDir = dir
+    }
+
+    private fun diskFile(videoId: String): File? {
+        val dir = cacheDir ?: return null
+        val safe = videoId.replace(Regex("[^A-Za-z0-9_\\-]"), "_")
+        return File(dir, "$safe.json")
+    }
+
+    private fun saveToDisk(videoId: String, result: Result) {
+        val file = diskFile(videoId) ?: return
+        runCatching {
+            val root = JSONObject().apply {
+                put("source", result.source.name)
+                put("songwriters", JSONArray(result.songwriters))
+                put("lines", JSONArray().apply {
+                    result.lines.forEach { line ->
+                        put(JSONObject().apply {
+                            put("timeMs", line.timeMs)
+                            put("text", line.text)
+                            line.sungUntilMs?.let { put("sungUntilMs", it) }
+                            put("alignment", line.alignment.name)
+                            if (line.words.isNotEmpty()) {
+                                put("words", JSONArray().apply {
+                                    line.words.forEach { w ->
+                                        put(JSONObject().apply {
+                                            put("startMs", w.startMs)
+                                            put("endMs", w.endMs)
+                                            put("text", w.text)
+                                        })
+                                    }
+                                })
+                            }
+                        })
+                    }
+                })
+            }
+            file.writeText(root.toString())
+        }
+    }
+
+    private fun loadFromDisk(videoId: String): Result? {
+        val file = diskFile(videoId) ?: return null
+        if (!file.exists()) return null
+        return runCatching {
+            val root = JSONObject(file.readText())
+            val source = LyricsSource.valueOf(root.getString("source"))
+            val swArr = root.optJSONArray("songwriters")
+            val songwriters = if (swArr != null) {
+                (0 until swArr.length()).map { swArr.getString(it) }
+            } else emptyList()
+            val linesArr = root.getJSONArray("lines")
+            val lines = (0 until linesArr.length()).map { i ->
+                val obj = linesArr.getJSONObject(i)
+                val wordsArr = obj.optJSONArray("words")
+                val words = if (wordsArr != null) {
+                    (0 until wordsArr.length()).map { j ->
+                        val wObj = wordsArr.getJSONObject(j)
+                        LyricWord(
+                            startMs = wObj.getLong("startMs"),
+                            endMs = wObj.getLong("endMs"),
+                            text = wObj.getString("text"),
+                        )
+                    }
+                } else emptyList()
+                val sungUntilMs = if (obj.has("sungUntilMs")) obj.getLong("sungUntilMs") else null
+                val alignment = obj.optString("alignment", "Start").let {
+                    runCatching { LyricAlignment.valueOf(it) }.getOrDefault(LyricAlignment.Start)
+                }
+                LyricLine(
+                    timeMs = obj.getLong("timeMs"),
+                    text = obj.getString("text"),
+                    words = words,
+                    sungUntilMs = sungUntilMs,
+                    alignment = alignment,
+                )
+            }
+            Result(source = source, lines = lines, songwriters = songwriters)
+        }.getOrNull()
+    }
+
+    fun hasCached(videoId: String): Boolean {
+        if (videoId.isBlank()) return false
+        if (lyricsCache.containsKey(videoId)) return true
+        return diskFile(videoId)?.exists() == true
+    }
+
+    fun getCached(videoId: String): LyricsRepository.Result? {
+        if (videoId.isBlank()) return null
+        lyricsCache[videoId]?.let { return it.result }
+        return loadFromDisk(videoId)?.also { lyricsCache[videoId] = CacheEntry(it) }
+    }
 
     fun clearCache(videoId: String) {
         if (videoId.isNotBlank()) {
             lyricsCache.remove(videoId)
+            runCatching { diskFile(videoId)?.delete() }
         }
     }
 

@@ -9,8 +9,8 @@
     <!-- Turntable Platter and Vinyl Disc -->
     <FrameLayout
         android:id="@+id/widget_vinyl_container"
-        android:layout_width="110dp"
-        android:layout_height="110dp"
+        android:layout_width="96dp"
+        android:layout_height="96dp"
         android:layout_alignParentLeft="true"
         android:layout_alignParentTop="true"
         android:background="@drawable/widget_vinyl_disc">
@@ -18,8 +18,8 @@
         <!-- Center Album Art as Vinyl Center Label -->
         <ImageView
             android:id="@+id/widget_art"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
             android:layout_gravity="center"
             android:contentDescription="@string/widget_artwork"
             android:scaleType="centerCrop"
@@ -73,23 +73,79 @@
             android:textSize="12sp" />
     </LinearLayout>
 
+    <!-- Synced Lyrics Preview (Current line white, upcoming lines grey) -->
+    <LinearLayout
+        android:id="@+id/widget_lyrics_container"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_above="@id/widget_bottom_controls"
+        android:layout_below="@id/widget_vinyl_container"
+        android:gravity="center_vertical"
+        android:orientation="vertical"
+        android:paddingTop="8dp"
+        android:paddingBottom="8dp">
+
+        <TextView
+            android:id="@+id/widget_lyric_1"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
+            android:includeFontPadding="false"
+            android:maxLines="2"
+            android:text=""
+            android:textColor="#FFFFFFFF"
+            android:textSize="17sp" />
+
+        <TextView
+            android:id="@+id/widget_lyric_2"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif"
+            android:includeFontPadding="false"
+            android:maxLines="2"
+            android:text=""
+            android:textColor="#8CFFFFFF"
+            android:textSize="14sp" />
+
+        <TextView
+            android:id="@+id/widget_lyric_3"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif"
+            android:includeFontPadding="false"
+            android:maxLines="2"
+            android:text=""
+            android:textColor="#66FFFFFF"
+            android:textSize="14sp" />
+
+        <TextView
+            android:id="@+id/widget_lyric_4"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif"
+            android:includeFontPadding="false"
+            android:maxLines="2"
+            android:text=""
+            android:textColor="#4DFFFFFF"
+            android:textSize="14sp" />
+    </LinearLayout>
+
     <!-- Bottom Controls Strip -->
     <LinearLayout
+        android:id="@+id/widget_bottom_controls"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_alignParentBottom="true"
-        android:gravity="center_vertical"
+        android:gravity="center"
         android:orientation="horizontal"
-        android:paddingTop="6dp">
-
-        <TextView
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:fontFamily="sans-serif"
-            android:text="33⅓ RPM • STEREO"
-            android:textColor="#4DFFFFFF"
-            android:textSize="10sp" />
+        android:paddingTop="4dp">
 
         <ImageButton
             android:id="@+id/widget_previous"
@@ -100,7 +156,7 @@
             android:padding="8dp"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_widget_previous" />
-
+,
         <ImageButton
             android:id="@+id/widget_toggle"
             android:layout_width="44dp"

@@ -1434,11 +1434,51 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun fetchExplore() {
         _explore.value = YtMusicRepository.moodAndGenres().fold(
             onSuccess = { sections ->
-                if (sections.isEmpty()) UiState.Error("Nothing to explore right now")
-                else UiState.Success(sections)
+                if (sections.isEmpty()) {
+                    UiState.Error("Nothing to explore right now")
+                } else {
+                    viewModelScope.launch { enrichExploreThumbnails(sections) }
+                    UiState.Success(sections)
+                }
             },
             onFailure = { UiState.Error(it.friendly()) },
         )
+    }
+
+    private suspend fun enrichExploreThumbnails(initialSections: List<com.music.dhvani.data.model.MoodGenreSection>) {
+        val semaphore = kotlinx.coroutines.sync.Semaphore(4)
+        var currentSections = initialSections
+        val jobs = initialSections.flatMapIndexed { secIdx, section ->
+            section.items.mapIndexedNotNull { itemIdx, item ->
+                if (item.thumbnailUrl != null || item.browseId.isBlank()) return@mapIndexedNotNull null
+                viewModelScope.launch {
+                    semaphore.acquire()
+                    val thumb = try {
+                        YtMusicRepository.moodGenreShelves(item.browseId, item.params)
+                            .getOrNull()
+                            ?.firstNotNullOfOrNull { shelf ->
+                                shelf.items.firstOrNull { !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl
+                            }
+                    } finally {
+                        semaphore.release()
+                    }
+                    if (!thumb.isNullOrBlank()) {
+                        currentSections = currentSections.mapIndexed { sI, sec ->
+                            if (sI != secIdx) sec
+                            else sec.copy(
+                                items = sec.items.mapIndexed { iI, moodItem ->
+                                    if (iI == itemIdx) moodItem.copy(thumbnailUrl = thumb) else moodItem
+                                },
+                            )
+                        }
+                        if (_explore.value is UiState.Success) {
+                            _explore.value = UiState.Success(currentSections)
+                        }
+                    }
+                }
+            }
+        }
+        jobs.forEach { it.join() }
     }
 
     /** Tapping a tab should leave any pushed page behind. */
@@ -1520,6 +1560,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun openArtistByName(name: String) {
+        viewModelScope.launch {
+            val hit = YtMusicRepository.search(name, SearchFilter.ARTISTS).getOrNull()
+                ?.filterIsInstance<SearchResult.Browse>()
+                ?.firstOrNull()
+                ?.item
+            if (hit != null) {
+                openDetail(hit.browseId, hit.title.ifBlank { name }, "Artist", hit.thumbnailUrl, BrowseType.ARTIST)
+            } else {
+                openDetail(name, name, "Artist", null, BrowseType.ARTIST)
+            }
+        }
+    }
+
     private suspend fun fetchHome() {
         homeContinuation = null
         homeFallbackPage = 0
@@ -1527,18 +1581,54 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val currentHasContent = (_home.value as? UiState.Success)?.data?.isNotEmpty() == true
         YtMusicRepository.home().fold(
             onSuccess = { feed ->
-                homeContinuation = feed.continuation
-                val shelves = feed.shelves
+                var currentShelves = feed.shelves
                     .filterNot { YtMusicRepository.isExcludedHomeShelf(it) }
                     .filter { homeSeenTitles.add(it.title.lowercase(Locale.ROOT)) }
-                if (shelves.isEmpty()) {
+                var token = feed.continuation
+
+                // Publish initial shelves immediately, then eagerly fetch the first continuation
+                // page so big-cover playlist/album shelves appear automatically without requiring
+                // the user to scroll to the bottom or manually reload.
+                val initialToken = token
+                if (currentShelves.isNotEmpty()) {
+                    cachedAllHome = currentShelves
+                    _home.value = UiState.Success(currentShelves)
+                }
+                if (initialToken != null) {
+                    runCatching {
+                        val more = YtMusicRepository.moreHome(initialToken).getOrNull()
+                        if (more != null) {
+                            val added = more.shelves
+                                .filterNot { YtMusicRepository.isExcludedHomeShelf(it) }
+                                .filter { homeSeenTitles.add(it.title.lowercase(Locale.ROOT)) }
+                            if (added.isNotEmpty()) {
+                                currentShelves = currentShelves + added
+                            }
+                            token = more.continuation
+                        }
+                    }
+                }
+                if (currentShelves.size < 3) {
+                    runCatching {
+                        homeFallbackPage++
+                        val fallback = YtMusicRepository.fallbackHomeShelves(homeFallbackPage)
+                            .filterNot { YtMusicRepository.isExcludedHomeShelf(it) }
+                            .filter { homeSeenTitles.add(it.title.lowercase(Locale.ROOT)) }
+                        if (fallback.isNotEmpty()) {
+                            currentShelves = currentShelves + fallback
+                        }
+                    }
+                }
+
+                homeContinuation = token
+                if (currentShelves.isEmpty()) {
                     if (!currentHasContent) {
                         _home.value = UiState.Error("No results from YouTube Music")
                     }
                 } else {
-                    cachedAllHome = shelves
-                    _home.value = UiState.Success(shelves)
-                    HomeFeedCache.save(getApplication(), shelves)
+                    cachedAllHome = currentShelves
+                    _home.value = UiState.Success(currentShelves)
+                    HomeFeedCache.save(getApplication(), currentShelves)
                 }
             },
             onFailure = { err ->

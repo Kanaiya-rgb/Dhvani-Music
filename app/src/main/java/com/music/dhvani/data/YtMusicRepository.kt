@@ -5,6 +5,7 @@ import com.music.dhvani.data.innertube.Innertube
 import com.music.dhvani.data.innertube.InnertubeParser
 import com.music.dhvani.data.model.Account
 import com.music.dhvani.data.model.ArtistPage
+import com.music.dhvani.data.model.BrowseType
 import com.music.dhvani.data.model.HomeFeed
 import com.music.dhvani.data.model.HomeShelf
 import com.music.dhvani.data.model.LibraryPage
@@ -132,9 +133,9 @@ object YtMusicRepository {
             val home = homeRaw.await()
             val homeShelves = InnertubeParser.parseHome(home)
 
-            // Dynamic shelves: wait at most 1000ms after homeRaw finishes so home feed is never delayed
+            // Dynamic shelves: wait at most 2500ms after homeRaw finishes so home feed is never delayed
             val dynamicShelves = runCatching {
-                withTimeoutOrNull(1000L) { dynamicShelvesAsync.await() } ?: run {
+                withTimeoutOrNull(2500L) { dynamicShelvesAsync.await() } ?: run {
                     val history = PlaybackHistory.recent.value
                     if (history.isNotEmpty()) {
                         listOf(
@@ -467,7 +468,7 @@ object YtMusicRepository {
                     "Punjabi Wedding Party Songs" to "Dhol & Bhangra",
                     "Desi EDM Club Hits" to "High Bass Drops",
                 )
-                category.contains("Romantic", ignoreCase = true) || category.contains("Love", ignoreCase = true) || category.contains("रोमांटिक", ignoreCase = true) -> listOf(
+                category.contains("Romantic", ignoreCase = true) || category.contains("Romance", ignoreCase = true) || category.contains("Love", ignoreCase = true) || category.contains("रोमांटिक", ignoreCase = true) || category.contains("रोमांस", ignoreCase = true) -> listOf(
                     "Best Bollywood Romantic Songs" to "Endless Romance",
                     "Arijit Singh Romantic Love Songs" to "Love in the Air",
                     "Soulful Duets Hindi" to "Heartfelt Duets",
@@ -654,6 +655,47 @@ object YtMusicRepository {
                 )
             }
 
+            val playlistQuery = when (category.lowercase(Locale.ROOT)) {
+                "relax" -> "relaxing hindi music playlists"
+                "sleep" -> "sleep music playlists hindi"
+                "energize" -> "high energy motivation music playlists"
+                "sad" -> "sad hindi music playlists"
+                "romance" -> "romantic hindi music playlists"
+                "feel good" -> "feel good hindi music playlists"
+                "workout" -> "hindi workout music playlists"
+                "party" -> "hindi party music playlists"
+                "commute" -> "hindi road trip music playlists"
+                "focus" -> "focus study music playlists"
+                else -> "$category music playlists"
+            }
+            val collectionQueries = queries + (playlistQuery to "$category Playlists")
+            val playlistShelfDeferreds = collectionQueries.map { (query, shelfTitle) ->
+                async {
+                    val playlists = search(query, SearchFilter.PLAYLISTS).getOrNull()
+                        ?.filterIsInstance<SearchResult.Browse>()
+                        ?.map { it.item }
+                        ?.filter { it.type == BrowseType.PLAYLIST || it.type == BrowseType.ALBUM }
+                        ?.distinctBy { it.browseId }
+                        ?.take(8)
+                        .orEmpty()
+                    playlists.takeIf { it.isNotEmpty() }?.let { items ->
+                        HomeShelf(
+                            title = shelfTitle,
+                            subtitle = "Curated $category",
+                            items = items.map { item ->
+                                ShelfItem(
+                                    title = item.title,
+                                    subtitle = item.subtitle,
+                                    thumbnailUrl = item.thumbnailUrl,
+                                    videoId = null,
+                                    browseId = item.browseId,
+                                )
+                            },
+                        )
+                    }
+                }
+            }
+
             val shelfDeferreds = queries.map { (query, shelfTitle) ->
                 async {
                     val tracks = search(query, SearchFilter.SONGS).getOrNull()
@@ -671,7 +713,12 @@ object YtMusicRepository {
                 }
             }
 
-            shelfDeferreds.mapNotNull { it.await() }
+            val playlistShelves = playlistShelfDeferreds.awaitAll().filterNotNull()
+            val songShelves = shelfDeferreds.awaitAll().filterNotNull()
+            buildList {
+                addAll(playlistShelves)
+                addAll(songShelves)
+            }
         }
     }
 

@@ -185,11 +185,14 @@ data class LyricLine(
  */
 fun List<LyricLine>.withKaraokeSyllables(): List<LyricLine> {
     if (isEmpty()) return this
-    if (any { it.words.isNotEmpty() }) return this
     return mapIndexed { index, line ->
-        val nextStart = getOrNull(index + 1)?.timeMs
-        val effectiveEnd = nextStart ?: (line.timeMs + (line.text.length * 120L).coerceAtLeast(1_500L))
-        line.withEstimatedWords(effectiveEnd)
+        if (line.words.isNotEmpty()) {
+            line
+        } else {
+            val nextStart = getOrNull(index + 1)?.timeMs
+            val effectiveEnd = nextStart ?: (line.timeMs + (line.text.length * 120L).coerceAtLeast(1_500L))
+            line.withEstimatedWords(effectiveEnd)
+        }
     }
 }
 

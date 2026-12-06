@@ -221,43 +221,31 @@ private fun MoodGenreCard(
                     haptics.play(Haptic.Select)
                     onClick()
                 },
-            )
-            .padding(12.dp),
+            ),
     ) {
-        // Tilted sleeve container in bottom-right corner with dedicated category icon
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .offset(x = 12.dp, y = 14.dp)
-                .size(80.dp)
-                .graphicsLayer { rotationZ = 16f }
-                .clip(RoundedCornerShape(10.dp))
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = 0.28f),
-                            Color.Black.copy(alpha = 0.40f),
+        val artwork = item.thumbnailUrl
+        if (artwork != null) {
+            AsyncImage(
+                model = artwork.artworkAt(com.music.dhvani.data.model.CARD_ART_PX),
+                contentDescription = null,
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .fillMaxWidth(0.72f)
+                    .fillMaxSize(),
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.horizontalGradient(
+                            0.0f to color,
+                            0.28f to color,
+                            0.55f to color.copy(alpha = 0.35f),
+                            1.0f to color.copy(alpha = 0.08f),
                         ),
                     ),
-                )
-                .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(10.dp)),
-            contentAlignment = Alignment.Center,
-        ) {
-            val icon = moodGenreIcon(item.title)
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = Color.White.copy(alpha = 0.95f),
-                modifier = Modifier.size(36.dp),
             )
-            item.thumbnailUrl?.let { artwork ->
-                AsyncImage(
-                    model = artwork.artworkAt(com.music.dhvani.data.model.CARD_ART_PX),
-                    contentDescription = null,
-                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
         }
 
         Text(
@@ -269,7 +257,7 @@ private fun MoodGenreCard(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .padding(end = 46.dp),
+                .padding(start = 12.dp, top = 12.dp, end = 46.dp),
         )
     }
 }

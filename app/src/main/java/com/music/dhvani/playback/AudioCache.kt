@@ -258,7 +258,9 @@ object AudioCache {
         val keys = cache.keys
         val videoIds = keys.mapNotNull { key ->
             val bytes = runCatching { cache.getCachedBytes(key, 0, C.LENGTH_UNSET.toLong()) }.getOrDefault(0L)
-            if (bytes > 0) {
+            val contentLength = runCatching { ContentMetadata.getContentLength(cache.getContentMetadata(key)) }.getOrDefault(C.LENGTH_UNSET.toLong())
+            val isSubstantial = (contentLength > 0L && bytes >= contentLength) || bytes >= 1_500_000L
+            if (isSubstantial) {
                 if (key.contains("|")) key.substringAfter("|")
                 else key.substringBefore("#")
             } else null
@@ -418,8 +420,8 @@ object AudioCache {
                     isDirectYoutube -> "$videoId#yt"
                     isLossless -> "$videoId#flac"
                     isHifi -> "$videoId#hifi"
-                    SourceResolver.canSubstituteForYouTube() -> "$videoId#alt"
-                    else -> "$videoId#yt"
+                    SourceResolver.canSubstituteForYouTube() -> "$videoId#alt_${com.music.dhvani.data.settings.AppSettings.audioQualityWifi.value.name.lowercase()}"
+                    else -> "$videoId#yt_${com.music.dhvani.data.settings.AppSettings.audioQualityWifi.value.name.lowercase()}"
                 }
             }
             // A source-backed track keys on the source and its track id alone.
@@ -513,6 +515,8 @@ object AudioCache {
     fun setUpstream(factory: DataSource.Factory) {
         upstreamFactory = factory
     }
+
+    fun storyPlaybackFactory(): DataSource.Factory? = upstreamFactory?.let(::playbackFactory)
 
     private var job: Job? = null
     private var pendingQueue: List<String> = emptyList()
@@ -1126,11 +1130,18 @@ object AudioCache {
         if (!::cache.isInitialized) return null
         val renditions = renditionKeysFor(videoId).mapNotNull(::renditionFor)
         if (renditions.isEmpty()) return null
-        // 1. Return any complete rendition (lossless / hi-fi first if available)
-        renditions.firstOrNull { it.isComplete && (it.key.endsWith("#flac") || it.key.endsWith("#hifi")) }?.let { return it }
-        renditions.firstOrNull { it.isComplete }?.let { return it }
-        // 2. Or any rendition with a substantial cached prefix (>= 1MB)
-        return renditions.firstOrNull { it.cachedPrefix >= 1_000_000L }
+        val allowLossless = AppSettings.effectiveAudioQuality == com.music.dhvani.data.settings.AudioQuality.LOSSLESS
+        if (allowLossless) {
+            // 1. Return any complete rendition (lossless / hi-fi first if available)
+            renditions.firstOrNull { it.isComplete && (it.key.endsWith("#flac") || it.key.endsWith("#hifi")) }?.let { return it }
+            renditions.firstOrNull { it.isComplete }?.let { return it }
+            // 2. Or any rendition with a substantial cached prefix (>= 1MB)
+            return renditions.firstOrNull { it.cachedPrefix >= 1_000_000L }
+        } else {
+            val standard = renditions.filterNot { it.key.endsWith("#flac") || it.key.endsWith("#hifi") }
+            standard.firstOrNull { it.isComplete }?.let { return it }
+            return standard.firstOrNull { it.cachedPrefix >= 1_000_000L }
+        }
     }
 
     /**

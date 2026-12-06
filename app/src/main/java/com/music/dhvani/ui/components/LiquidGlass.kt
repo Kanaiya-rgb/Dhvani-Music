@@ -162,9 +162,8 @@ fun Modifier.liquidGlass(shape: CornerBasedShape): Modifier {
         shape = { shape },
         effects = {
             colorControls(saturation = 1f + 0.5f * vibrancy)
-            if (blurPx > 0f) {
-                blur(blurPx)
-            }
+            val effectiveBlurPx = blurPx.coerceAtLeast(with(density) { 16.dp.toPx() } * resolutionScale)
+            blur(effectiveBlurPx)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 lens(
                     refractionHeight = lensHeightPx,

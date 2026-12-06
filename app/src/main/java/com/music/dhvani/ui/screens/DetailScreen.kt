@@ -215,8 +215,19 @@ fun DetailScreen(
      * wouldn't just be refused.
      */
     onToggleLibrary: (() -> Unit)? = null,
+    searchTrigger: Int = 0,
+    sortTrigger: Int = 0,
+    moreTrigger: Int = 0,
 ) {
-    val songs = (page.songs as? UiState.Success)?.data.orEmpty()
+    val rawSongs = (page.songs as? UiState.Success)?.data.orEmpty()
+    var sortMode by rememberSaveable(page.browseId) { mutableStateOf(0) }
+    val songs = remember(rawSongs, sortMode) {
+        when (sortMode) {
+            1 -> rawSongs.sortedBy { it.title.lowercase() }
+            2 -> rawSongs.sortedBy { it.artist.lowercase() }
+            else -> rawSongs
+        }
+    }
     val isArtist = page.type == BrowseType.ARTIST
     val palette = rememberArtworkPalette(page.thumbnailUrl)
 
@@ -227,6 +238,24 @@ fun DetailScreen(
     // page that appears to have lost most of its tracks.
     var searching by rememberSaveable(page.browseId) { mutableStateOf(false) }
     var query by rememberSaveable(page.browseId) { mutableStateOf("") }
+    LaunchedEffect(searchTrigger) {
+        if (searchTrigger > 0) searching = !searching
+    }
+    val sortContext = LocalContext.current
+    LaunchedEffect(sortTrigger) {
+        if (sortTrigger > 0) {
+            sortMode = (sortMode + 1) % 3
+            val label = when (sortMode) {
+                1 -> "Sorted by Title (A–Z)"
+                2 -> "Sorted by Artist (A–Z)"
+                else -> "Default order"
+            }
+            android.widget.Toast.makeText(sortContext, label, android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+    LaunchedEffect(moreTrigger) {
+        if (moreTrigger > 0) onMore?.invoke(songs)
+    }
     // Whether the field still owes the keyboard an appearance. Held here rather
     // than in the field, which is a row in a lazy list: scrolled out of sight it
     // is disposed, and a field that asks for focus every time it is composed
@@ -374,7 +403,7 @@ fun DetailScreen(
             // [DetailPage.description]. A playlist never carries one, and the
             // section is skipped for it even on the rare response that does.
             if (!page.description.isNullOrBlank() &&
-                (page.type == BrowseType.ALBUM || isArtist)
+                page.type == BrowseType.ALBUM
             ) {
                 item(key = "about") {
                     AboutSection(

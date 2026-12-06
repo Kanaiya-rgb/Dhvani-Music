@@ -229,11 +229,15 @@ object SourceResolver {
             return null
         }
 
-        val wantsLossless = request is StreamRequest.Lossless || preferred == "LOSSLESS" ||
+        val allowLosslessByCeiling = request is StreamRequest.Lossless ||
+            AppSettings.effectiveAudioQuality == AudioQuality.LOSSLESS
+        val wantsLossless = allowLosslessByCeiling && (
+            request is StreamRequest.Lossless || preferred == "LOSSLESS" ||
             preferred == "builtin_addon_qobuz" ||
             preferred == "builtin_addon_aurix_tidal" ||
             AppSettings.effectiveAudioQuality == AudioQuality.LOSSLESS ||
             SourceRegistry.configs.value.any { it.id == preferred && it.kind.canServeLossless }
+        )
 
         val isExplicitManualTarget = !targetSourceId.isNullOrBlank()
 
@@ -446,10 +450,12 @@ val probed = kotlinx.coroutines.withTimeoutOrNull(7500L) {
         val active = SourceRegistry.active()
         val youtube = active.firstOrNull { it.kind == SourceKind.YOUTUBE } ?: return null
         val preferred = AppSettings.preferredPlaybackSource.value
-        val wantsLossless = AppSettings.effectiveAudioQuality == AudioQuality.LOSSLESS ||
+        val wantsLossless = AppSettings.effectiveAudioQuality == AudioQuality.LOSSLESS && (
             preferred == "LOSSLESS" ||
             preferred.startsWith("builtin_addon_") ||
-            SourceRegistry.configs.value.any { it.id == preferred && it.kind.canServeLossless }
+            SourceRegistry.configs.value.any { it.id == preferred && it.kind.canServeLossless } ||
+            true
+        )
 
         val candidates = active.filter { it.kind != SourceKind.YOUTUBE && it.kind.worthPrefetching }
             .distinctBy { it.configId }
@@ -572,12 +578,7 @@ val probed = kotlinx.coroutines.withTimeoutOrNull(7500L) {
         // the same swap happens inside a second.
         val preferred = AppSettings.preferredPlaybackSource.value
         val wantsLossless = request is StreamRequest.Lossless ||
-            AppSettings.effectiveAudioQuality == AudioQuality.LOSSLESS ||
-            preferred == "LOSSLESS" ||
-            preferred.contains("qobuz", ignoreCase = true) ||
-            preferred.contains("lossless", ignoreCase = true) ||
-            preferred.startsWith("builtin_addon_") ||
-            SourceRegistry.configs.value.any { it.id == preferred && it.kind.canServeLossless }
+            AppSettings.effectiveAudioQuality == AudioQuality.LOSSLESS
 
         val upgradeCandidates = active.filter { it.kind != SourceKind.YOUTUBE }.distinctBy { it.configId }
 
@@ -905,10 +906,7 @@ val probed = kotlinx.coroutines.withTimeoutOrNull(7500L) {
         val request = requestForNow()
         val preferred = AppSettings.preferredPlaybackSource.value
         val wantsLossless = request is StreamRequest.Lossless ||
-            AppSettings.effectiveAudioQuality == AudioQuality.LOSSLESS ||
-            preferred == "LOSSLESS" ||
-            preferred.startsWith("builtin_addon_") ||
-            SourceRegistry.configs.value.any { it.id == preferred && it.kind.canServeLossless }
+            AppSettings.effectiveAudioQuality == AudioQuality.LOSSLESS
 
         // If user wants lossless, candidate FLAC is NEVER over budget
         if (!wantsLossless && candidate.isLossless == true) return false

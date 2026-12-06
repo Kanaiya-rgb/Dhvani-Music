@@ -1,13 +1,30 @@
 /*
- * Ported from Orchard (https://github.com/SFG5453/Orchard).
+ * Ported from Orchard (https://github.com/SFG5453/Orchard) & BitChord.
  *
  * Copyright (C) 2026 SFG545 (original Orchard implementation)
  * Copyright (C) 2026 Kushagra Singh (Dhvani adaptation)
+ *
+ * Orchard's original source is licensed under the GNU Affero General Public
+ * License, version 3 or later. Per AGPLv3 section 13, this file is combined
+ * here into Dhvani -- a work licensed under the GNU General Public
+ * License, version 3 or later -- and remains itself governed by the AGPLv3
+ * as part of that combination.
  */
 
 package com.music.dhvani.playback.smart
 
+import ai.onnxruntime.OnnxTensor
+import ai.onnxruntime.OrtEnvironment
+import ai.onnxruntime.OrtSession
 import android.content.Context
+import android.util.Log
+import com.music.dhvani.data.settings.AppSettings
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.FloatBuffer
+import kotlin.math.ceil
+import kotlin.math.floor
 
 /** The linear-frequency STFT front end open-unmix was trained on. */
 object VocalSpectrogram {
@@ -43,18 +60,156 @@ object VocalSpectrogram {
 }
 
 /**
- * Lightweight VocalTracker stub when on-device neural model is omitted for reduced APK size.
- * Gracefully returns null so transitions fall back to standard crossfade.
+ * Vocal-presence tracking with open-unmix's "vocals" target (Stöter & Liutkus, Inria/SigSep).
+ *
+ * Avoids mixing two tracks when both are singing: a transition where both tracks are singing
+ * clashes harmonically and lyrically.
  */
 class VocalTracker(private val context: Context) {
 
-    val isAvailable: Boolean get() = false
+    val isAvailable: Boolean get() {
+        val file = AutomixModels.getVocalModelFile(context)
+        return (file.exists() && file.length() > 100_000L) ||
+                (context.assets.list("")?.contains(MODEL_ASSET) == true)
+    }
 
-    fun track(left: FloatArray, right: FloatArray, rate: Double): FloatArray? = null
+    @Volatile private var session: OrtSession? = null
+    @Volatile private var sessionThreads = 0
+    private val lock = Any()
 
-    fun release() {}
+    private fun session(): OrtSession? {
+        val threads = AppSettings.automixPerformanceMode.value.threads
+        session?.takeIf { sessionThreads == threads }?.let { return it }
+        synchronized(lock) {
+            session?.takeIf { sessionThreads == threads }?.let { return it }
+            runCatching { session?.close() }
+            session = null
+            return runCatching {
+                var file = AutomixModels.getVocalModelFile(context)
+                if (!file.exists() || file.length() == 0L) {
+                    file = File(context.filesDir, MODEL_ASSET)
+                    if (!file.exists() || file.length() == 0L) {
+                        runCatching {
+                            context.assets.open(MODEL_ASSET).use { input ->
+                                file.outputStream().use { output -> input.copyTo(output) }
+                            }
+                        }
+                    }
+                }
+                if (!file.exists() || file.length() == 0L) return null
+
+                val options = OrtSession.SessionOptions().apply {
+                    setIntraOpNumThreads(threads)
+                    setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+                    setCPUArenaAllocator(false)
+                    setMemoryPatternOptimization(false)
+                }
+                OrtEnvironment.getEnvironment().createSession(file.absolutePath, options)
+                    .also {
+                        session = it
+                        sessionThreads = threads
+                    }
+            }.onFailure { Log.w(TAG, "Vocal model unavailable; no vocal mask produced", it) }
+                .getOrNull()
+        }
+    }
+
+    fun track(left: FloatArray, right: FloatArray, rate: Double): FloatArray? {
+        if (!VocalSpectrogram.available) return null
+        val resampledLeft = MelSpectrogram.resample(left, rate, VocalSpectrogram.sampleRate) ?: return null
+        val resampledRight = MelSpectrogram.resample(right, rate, VocalSpectrogram.sampleRate) ?: return null
+
+        val started = System.currentTimeMillis()
+        val spectrogram = VocalSpectrogram.compute(resampledLeft, resampledRight) ?: return null
+        if (spectrogram.frames > FIXED_FRAMES) {
+            Log.d(TAG, "Window of ${spectrogram.frames} frames exceeds the model's $FIXED_FRAMES")
+            return null
+        }
+        val active = session() ?: return null
+
+        return runCatching {
+            val bins = spectrogram.bins
+            val backing = ByteBuffer
+                .allocateDirect(VocalSpectrogram.CHANNELS * bins * FIXED_FRAMES * Float.SIZE_BYTES)
+                .order(ByteOrder.nativeOrder())
+            fillFixedFrames(backing.asFloatBuffer(), spectrogram.values, bins, spectrogram.frames)
+            val environment = OrtEnvironment.getEnvironment()
+            val shape = longArrayOf(1, VocalSpectrogram.CHANNELS.toLong(), bins.toLong(), FIXED_FRAMES.toLong())
+
+            OnnxTensor.createTensor(environment, backing.asFloatBuffer(), shape).use { tensor ->
+                active.run(mapOf(active.inputNames.first() to tensor)).use { outputs ->
+                    val target = (outputs.get(0) as OnnxTensor).floatBuffer
+                    val curve = reduceToBandCurve(backing.asFloatBuffer(), target, bins, spectrogram.frames)
+                    Log.d(
+                        TAG,
+                        "vocal mask ${spectrogram.frames} frames in " +
+                            "${System.currentTimeMillis() - started}ms",
+                    )
+                    curve
+                }
+            }
+        }.onFailure { Log.w(TAG, "Vocal inference failed", it) }.getOrNull()
+    }
+
+    private fun fillFixedFrames(into: FloatBuffer, values: FloatArray, bins: Int, frames: Int) {
+        if (frames == FIXED_FRAMES) {
+            into.put(values)
+            return
+        }
+        val pad = FloatArray(FIXED_FRAMES - frames)
+        for (channel in 0 until VocalSpectrogram.CHANNELS) {
+            for (bin in 0 until bins) {
+                into.put(values, (channel * bins + bin) * frames, frames)
+                into.put(pad)
+            }
+        }
+    }
+
+    private fun reduceToBandCurve(
+        mix: FloatBuffer,
+        target: FloatBuffer,
+        bins: Int,
+        usableFrames: Int,
+    ): FloatArray {
+        val lowBin = floor(LOW_HZ * VocalSpectrogram.fftSize / VocalSpectrogram.sampleRate)
+            .toInt().coerceAtLeast(0)
+        val highBin = ceil(HIGH_HZ * VocalSpectrogram.fftSize / VocalSpectrogram.sampleRate)
+            .toInt().coerceAtMost(bins - 1)
+        if (highBin <= lowBin || usableFrames <= 0) return FloatArray(0)
+
+        val curve = FloatArray(usableFrames)
+        for (frame in 0 until usableFrames) {
+            var sum = 0.0
+            var count = 0
+            for (channel in 0 until VocalSpectrogram.CHANNELS) {
+                for (bin in lowBin..highBin) {
+                    val index = (channel * bins + bin) * FIXED_FRAMES + frame
+                    val mixValue = mix.get(index)
+                    if (mixValue <= 1e-6f) continue
+                    val ratio = target.get(index) / mixValue
+                    sum += ratio.coerceIn(0f, 1f)
+                    count += 1
+                }
+            }
+            curve[frame] = if (count > 0) (sum / count).toFloat() else 0f
+        }
+        return curve
+    }
+
+    fun release() {
+        synchronized(lock) {
+            runCatching { session?.close() }
+            session = null
+            sessionThreads = 0
+        }
+    }
 
     companion object {
-        const val FIXED_FRAMES = 980
+        private const val TAG = "VocalTracker"
+        private const val MODEL_ASSET = "vocals_umxhq_int8.onnx"
+        const val FIXED_FRAMES = 960
+
+        private const val LOW_HZ = 200.0
+        private const val HIGH_HZ = 4000.0
     }
 }

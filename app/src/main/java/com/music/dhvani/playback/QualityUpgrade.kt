@@ -289,12 +289,7 @@ object QualityUpgrade {
         if (uri.getQueryParameter(MARKER) != null) {
             val ceiling = com.music.dhvani.data.settings.AppSettings.effectiveAudioQuality
             val preferred = com.music.dhvani.data.settings.AppSettings.preferredPlaybackSource.value
-            val wantsLossless = ceiling == com.music.dhvani.data.settings.AudioQuality.LOSSLESS ||
-                preferred == "LOSSLESS" ||
-                preferred.contains("qobuz", ignoreCase = true) ||
-                preferred.contains("lossless", ignoreCase = true) ||
-                preferred.startsWith("builtin_addon_") ||
-                com.music.dhvani.data.sources.SourceRegistry.configs.value.any { it.id == preferred && it.kind.canServeLossless }
+            val wantsLossless = ceiling == com.music.dhvani.data.settings.AudioQuality.LOSSLESS
             if (wantsLossless && (!isLossless || !isHiRes)) {
                 return SourceResolver.canSubstituteForYouTube()
             }
@@ -317,12 +312,7 @@ object QualityUpgrade {
 
         val ceiling = com.music.dhvani.data.settings.AppSettings.effectiveAudioQuality
         val preferred = com.music.dhvani.data.settings.AppSettings.preferredPlaybackSource.value
-        val wantsLossless = ceiling == com.music.dhvani.data.settings.AudioQuality.LOSSLESS ||
-            preferred == "LOSSLESS" ||
-            preferred.contains("qobuz", ignoreCase = true) ||
-            preferred.contains("lossless", ignoreCase = true) ||
-            preferred.startsWith("builtin_addon_") ||
-            com.music.dhvani.data.sources.SourceRegistry.configs.value.any { it.id == preferred && it.kind.canServeLossless }
+        val wantsLossless = ceiling == com.music.dhvani.data.settings.AudioQuality.LOSSLESS
 
         if (wantsLossless) {
             // Want lossless, but playing lossy (YouTube Opus / 320k) or 16-bit FLAC -> Upgrade!

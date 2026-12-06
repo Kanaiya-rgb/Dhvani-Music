@@ -27,6 +27,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.border
 import com.music.dhvani.ui.theme.uiDesignCard
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.DirectionsCar
+import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FitnessCenter
+import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.Mood
+import androidx.compose.material.icons.rounded.Nightlife
+import androidx.compose.material.icons.rounded.Psychology
+import androidx.compose.material.icons.rounded.SelfImprovement
+import androidx.compose.material.icons.rounded.SentimentDissatisfied
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -56,7 +67,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.LibraryMusic
@@ -193,12 +203,24 @@ fun HomeScreen(
             ) {
                 item(key = "home_title", contentType = "home_title") {
                     Column(modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.displayLarge,
-                            color = MaterialTheme.colorScheme.onBackground,
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.padding(horizontal = PAGE_GUTTER, vertical = 8.dp),
-                        )
+                        ) {
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.displayLarge,
+                                color = MaterialTheme.colorScheme.onBackground,
+                            )
+                            val isReplaySeason = remember {
+                                val m = java.util.Calendar.getInstance().get(java.util.Calendar.MONTH)
+                                m == java.util.Calendar.DECEMBER || m == java.util.Calendar.JANUARY
+                            }
+                            if (isReplaySeason && replayCard != null && onOpenReplay != null) {
+                                Spacer(modifier = Modifier.width(12.dp))
+                                HomeReplayPill(onClick = onOpenReplay)
+                            }
+                        }
                         MoodGenreChips(
                             selectedChip = selectedCategory,
                             onChipSelect = { chip ->
@@ -208,15 +230,18 @@ fun HomeScreen(
                     }
                 }
 
-// Replay removed from Home feed as requested
-
                 when (state) {
                     is UiState.Loading -> feedSkeleton()
                     is UiState.Error -> item {
                         MessageState(state.message, actionLabel = "Retry", onAction = onRetry)
                     }
                     is UiState.Success -> {
-                        itemsIndexedShelves(visibleShelves, onItemClick, onItemLongPress)
+                        itemsIndexedShelves(
+                            shelves = visibleShelves,
+                            onItemClick = onItemClick,
+                            onItemLongPress = onItemLongPress,
+                            heroFirst = selectedCategory == "All",
+                        )
                         if (loadingMore) feedMoreSkeleton()
                     }
                 }
@@ -225,12 +250,12 @@ fun HomeScreen(
     }
 
     if (onLoadMore != null && state is UiState.Success) {
-        // Only load more when user has scrolled all the way to the last shelf (prevents network thrashing on launch)
+        // Loads more shelves when user scrolls near the end of the available feed
         LaunchedEffect(listState) {
             snapshotFlow {
                 val layout = listState.layoutInfo
                 val last = layout.visibleItemsInfo.lastOrNull()?.index ?: -1
-                layout.totalItemsCount >= 5 && last >= layout.totalItemsCount - 1
+                layout.totalItemsCount > 1 && last >= (layout.totalItemsCount - 2).coerceAtLeast(0)
             }.distinctUntilChanged()
                 .collect { nearEnd ->
                     if (nearEnd && !loadingMore) onLoadMore()
@@ -535,6 +560,12 @@ private fun DhvaniHomeHeader(
  * Bilingual Indian language + genre tags matching the Stitch Home screen language rail.
  * Selected chip: Saffron fill. Unselected: surface-container with subtle border.
  */
+private data class HomeMoodChip(
+    val key: String,
+    val label: String,
+    val icon: ImageVector,
+)
+
 @Composable
 private fun MoodGenreChips(
     selectedChip: String,
@@ -550,31 +581,19 @@ private fun MoodGenreChips(
     }
 
     val chips = remember(isHindi) {
-        if (isHindi) {
-            listOf(
-                "सभी",
-                "नया संगीत",
-                "बॉलीवुड",
-                "इंडी हिंदी",
-                "ग़ज़ल व सूफ़ी",
-                "शास्त्रीय राग",
-                "पंजाबी पॉप",
-                "तमिल",
-                "तेलुगु",
-            )
-        } else {
-            listOf(
-                "All",
-                "New Releases",
-                "Bollywood",
-                "Indie Hindi",
-                "Ghazal & Sufi",
-                "Classical Ragas",
-                "Punjabi Pop",
-                "Tamil Hits",
-                "Telugu Beats",
-            )
-        }
+        listOf(
+            HomeMoodChip("All", if (isHindi) "सभी" else "All", Icons.Rounded.Explore),
+            HomeMoodChip("Relax", if (isHindi) "आराम" else "Relax", Icons.Rounded.SelfImprovement),
+            HomeMoodChip("Sleep", if (isHindi) "नींद" else "Sleep", Icons.Rounded.SelfImprovement),
+            HomeMoodChip("Energize", if (isHindi) "ऊर्जा" else "Energize", Icons.Rounded.LocalFireDepartment),
+            HomeMoodChip("Sad", if (isHindi) "उदास" else "Sad", Icons.Rounded.SentimentDissatisfied),
+            HomeMoodChip("Romance", if (isHindi) "रोमांस" else "Romance", Icons.Rounded.Favorite),
+            HomeMoodChip("Feel Good", if (isHindi) "खुशमिज़ाज" else "Feel Good", Icons.Rounded.Mood),
+            HomeMoodChip("Workout", if (isHindi) "वर्कआउट" else "Workout", Icons.Rounded.FitnessCenter),
+            HomeMoodChip("Party", if (isHindi) "पार्टी" else "Party", Icons.Rounded.Nightlife),
+            HomeMoodChip("Commute", if (isHindi) "सफ़र" else "Commute", Icons.Rounded.DirectionsCar),
+            HomeMoodChip("Focus", if (isHindi) "फ़ोकस" else "Focus", Icons.Rounded.Psychology),
+        )
     }
     val haptics = rememberHaptics()
     LazyRow(
@@ -584,10 +603,10 @@ private fun MoodGenreChips(
     ) {
         items(
             items = chips,
-            key = { it },
+            key = { it.key },
             contentType = { "chip" },
-        ) { chip ->
-            val isSelected = chip == selectedChip
+        ) { mood ->
+            val isSelected = mood.key == selectedChip
             Box(
                 modifier = Modifier
                     .clip(CircleShape)
@@ -603,7 +622,7 @@ private fun MoodGenreChips(
                     )
                     .clickable {
                         haptics.play(Haptic.Select)
-                        onChipSelect(chip)
+                        onChipSelect(mood.key)
                     }
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 contentAlignment = Alignment.Center,
@@ -612,16 +631,14 @@ private fun MoodGenreChips(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    if (chip == "All Rhythms") {
-                        Icon(
-                            imageVector = DhvaniIcons.Infinity,
-                            contentDescription = null,
-                            tint = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
+                    Icon(
+                        imageVector = mood.icon,
+                        contentDescription = null,
+                        tint = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(16.dp),
+                    )
                     Text(
-                        text = chip,
+                        text = mood.label,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.W500,
                         color = if (isSelected)
@@ -652,6 +669,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
     shelves: List<HomeShelf>,
     onItemClick: (ShelfItem) -> Unit,
     onItemLongPress: ((ShelfItem) -> Unit)?,
+    heroFirst: Boolean,
 ) {
     items(
         count = shelves.size,
@@ -665,7 +683,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
         contentType = { index ->
             when {
                 shelves[index].isSongShelf -> "song_shelf"
-                index == 0 -> "hero_shelf"
+                index == 0 && heroFirst -> "hero_shelf"
                 else -> "shelf"
             }
         },
@@ -675,7 +693,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
             shelf.isSongShelf -> {
                 SongShelf(shelf = shelf, onItemClick = onItemClick, onItemLongPress = onItemLongPress)
             }
-            index == 0 -> {
+            index == 0 && heroFirst -> {
                 HeroShelf(shelf = shelf, onItemClick = onItemClick, onItemLongPress = onItemLongPress)
             }
             else -> {
@@ -1492,6 +1510,49 @@ internal fun ShelfCard(
                 overflow = TextOverflow.Ellipsis,
             )
         }
+    }
+}
+
+@Composable
+private fun HomeReplayPill(onClick: () -> Unit) {
+    val yearSuffix = remember {
+        val cal = java.util.Calendar.getInstance()
+        val year = cal.get(java.util.Calendar.YEAR)
+        val month = cal.get(java.util.Calendar.MONTH)
+        val replayYear = if (month == java.util.Calendar.JANUARY) year - 1 else year
+        replayYear % 100
+    }
+    val pulseAlpha = remember { androidx.compose.animation.core.Animatable(0.8f) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            pulseAlpha.animateTo(1f, animationSpec = tween(1200, easing = FastOutSlowInEasing))
+            pulseAlpha.animateTo(0.75f, animationSpec = tween(1200, easing = FastOutSlowInEasing))
+        }
+    }
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(
+                Brush.horizontalGradient(
+                    colors = listOf(
+                        Color(0xFFD81B60).copy(alpha = pulseAlpha.value),
+                        Color(0xFFFF6D00).copy(alpha = pulseAlpha.value),
+                    ),
+                ),
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+    ) {
+        Text(
+            text = "REPLAY '$yearSuffix ▶",
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.6.sp,
+            ),
+            color = Color.White,
+            maxLines = 1,
+        )
     }
 }
 

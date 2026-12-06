@@ -18,6 +18,11 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.automirrored.rounded.Sort
+import androidx.compose.material.icons.rounded.MoreHoriz
+import dev.chrisbanes.haze.hazeEffect
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -71,6 +76,7 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material3.AlertDialog
@@ -103,6 +109,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -182,6 +191,7 @@ import com.music.dhvani.ui.components.FrostedTopBar
 import com.music.dhvani.ui.components.GlassNavBar
 import com.music.dhvani.ui.components.floatingtabbar.rememberFloatingTabBarScrollConnection
 import com.music.dhvani.ui.components.LocalAppBackdrop
+import com.music.dhvani.ui.components.liquidGlass
 import com.music.dhvani.ui.components.LocalLiquidGlassEnabled
 import com.music.dhvani.ui.components.backdrop.backdrops.LayerBackdrop
 import com.music.dhvani.ui.components.backdrop.backdrops.layerBackdrop
@@ -440,35 +450,51 @@ private fun DhvaniApp(
             }
         }
     }
+    var notificationPromptDone by rememberSaveable {
+        mutableStateOf(
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        )
+    }
     val notifyPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
-        onResult = { /* handled */ }
+        onResult = { notificationPromptDone = true }
     )
-    var showFloatingIslandPermissionDialog by rememberSaveable { mutableStateOf(false) }
+    var floatingIslandPromptDone by rememberSaveable {
+        mutableStateOf(
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
+                Settings.canDrawOverlays(context) ||
+                !AppSettings.shouldPromptFloatingIslandPermission(BuildConfig.VERSION_CODE)
+        )
+    }
     val hasPromptedUserName by AppSettings.hasPromptedUserName.collectAsStateWithLifecycle()
-    val hasPromptedAutoDownloadNotice by AppSettings.hasPromptedAutoDownloadNotice.collectAsStateWithLifecycle()
+    val hasPromptedAutomixNotice by AppSettings.hasPromptedAutomixNotice.collectAsStateWithLifecycle()
 
     if (!hasPromptedUserName) {
         com.music.dhvani.ui.components.WelcomeNameDialog(
             onDismissOrCompleted = { /* Saved to AppSettings & Telemetry */ }
         )
-    } else if (!hasPromptedAutoDownloadNotice) {
-        com.music.dhvani.ui.components.AutoDownloadNoticeDialog(
+    } else if (!floatingIslandPromptDone) {
+        FloatingDynamicIslandPermissionDialog(
+            onDismiss = {
+                AppSettings.markFloatingIslandPrompted(BuildConfig.VERSION_CODE)
+                floatingIslandPromptDone = true
+            },
+        )
+    } else if (!notificationPromptDone) {
+        LaunchedEffect(Unit) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) {
+                notifyPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                notificationPromptDone = true
+            }
+        }
+    } else if (!hasPromptedAutomixNotice) {
+        com.music.dhvani.ui.components.AutomixNoticeDialog(
             onDismissOrAction = { /* Handled in component */ }
         )
-    }
-    LaunchedEffect(Unit) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                notifyPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-            }
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            val hasOverlay = Settings.canDrawOverlays(context)
-            if (!hasOverlay && AppSettings.shouldPromptFloatingIslandPermission(BuildConfig.VERSION_CODE)) {
-                showFloatingIslandPermissionDialog = true
-            }
-        }
     }
     var selectedTab by rememberSaveable {
         mutableIntStateOf(AppSettings.defaultOpenTab.value.coerceIn(0, 3))
@@ -489,6 +515,18 @@ private fun DhvaniApp(
      * question this used to answer on its own: is the player covering the page?
      */
     var showNowPlaying by remember { mutableStateOf(false) }
+    val playerDock = remember { com.music.dhvani.ui.player.PlayerDock() }
+    val playerSheetScope = rememberCoroutineScope()
+    val playerSheetMotion = remember {
+        com.music.dhvani.ui.player.PlayerSheetMotion(
+            scope = playerSheetScope,
+            dock = playerDock,
+            shown = { showNowPlaying },
+            setShown = { showNowPlaying = it },
+        )
+    }
+    playerSheetMotion.fallbackTravelPx = LocalContext.current.resources.displayMetrics.heightPixels.toFloat()
+    playerSheetMotion.flingVelocity = with(LocalDensity.current) { 500.dp.toPx() }
     // The far end of the relay from a widget's artwork. Cleared here rather than
     // where it was set, so the request is spent by being served — see
     // [PlayerDeepLink.handled]. The sheet itself is gated on there being a track,
@@ -557,6 +595,7 @@ private fun DhvaniApp(
     var showAudioEffectsSheet by remember { mutableStateOf(false) }
     var showLyricsOffsetSheet by remember { mutableStateOf(false) }
     var showAudioQualitySheet by remember { mutableStateOf(false) }
+    var showAutomixOverviewPopup by remember { mutableStateOf(false) }
     var showSongDetails by remember { mutableStateOf(false) }
     /** The song whose details are currently being shown in [showSongDetails]. */
     var detailsSong by remember { mutableStateOf<Song?>(null) }
@@ -616,6 +655,9 @@ private fun DhvaniApp(
     // Incremented each time the search tab is re-tapped while already selected,
     // which SearchScreen uses as a signal to focus the input field.
     var searchFocusTrigger by remember { mutableIntStateOf(0) }
+    var detailSearchTrigger by remember { mutableIntStateOf(0) }
+    var detailSortTrigger by remember { mutableIntStateOf(0) }
+    var detailMoreTrigger by remember { mutableIntStateOf(0) }
 
     // The player fills the screen with dark artwork whichever theme is on, so
     // it keeps light glyphs; every other surface follows the theme. Replay's
@@ -918,7 +960,7 @@ private fun DhvaniApp(
         if (starting != null) {
             // Immediate zero-delay start
             controller?.playSongs(songs, safeIndex)
-            if (!playerDocked) showNowPlaying = true
+            if (AppSettings.openPlayerOnSongSelect.value && !playerDocked) showNowPlaying = true
 
             // Background conversion of video tracks to official album audio
             if (AppSettings.convertVideoToAudio.value) {
@@ -947,9 +989,9 @@ private fun DhvaniApp(
      * where the surrounding list *is* the thing the user asked for.
      */
     val playRadio: (Song) -> Unit = { song ->
-        // Start playback and open player immediately with ZERO latency
+        // Start playback immediately with ZERO latency
         controller?.playSongs(listOf(song), 0)
-        if (!playerDocked) showNowPlaying = true
+        if (AppSettings.openPlayerOnSongSelect.value && !playerDocked) showNowPlaying = true
 
         if (song.isVideo && AppSettings.convertVideoToAudio.value && com.music.dhvani.playback.AudioCache.findPlayableCachedRendition(song.videoId) == null) {
             scope.launch {
@@ -983,7 +1025,7 @@ private fun DhvaniApp(
         controller?.let { c ->
             if (c.mediaItemCount == 0 || c.currentMediaItem == null) {
                 c.playSongs(listOf(song), 0)
-                if (!playerDocked) showNowPlaying = true
+                if (AppSettings.openPlayerOnSongSelect.value && !playerDocked) showNowPlaying = true
             } else {
                 c.addMediaItem(
                     (c.currentMediaItemIndex + 1).coerceAtMost(c.mediaItemCount),
@@ -1300,17 +1342,6 @@ private fun DhvaniApp(
         ActivityResultContracts.RequestPermission(),
     ) { /* Refusing costs the progress notification, not the download. */ }
 
-    LaunchedEffect(Unit) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val hasPerm = ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.POST_NOTIFICATIONS,
-            ) == PackageManager.PERMISSION_GRANTED
-            if (!hasPerm) {
-                notifyPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-            }
-        }
-    }
     val storagePermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
@@ -1500,7 +1531,12 @@ private fun DhvaniApp(
     // See [rememberReplayState].
     val replayOpen = showReplay || replayStory != null || showReplayShare ||
         (selectedTab == TAB_LIBRARY && detail == null && !showSettings)
-    val (replay, setReplayPeriod) = rememberReplayState(replayOpen)
+    val (replay, setReplayPeriod) = rememberReplayState(true)
+    var yearStoryOpen by rememberSaveable { mutableStateOf(false) }
+    val replayYear = com.music.dhvani.ui.replay.year.rememberReplayYear(
+        active = true,
+    )
+    LaunchedEffect(yearStoryOpen) { if (yearStoryOpen) controller?.pause() }
     val replayCards = remember(replay.summary) {
         replay.summary?.takeUnless { it.isEmpty }?.cards().orEmpty()
     }
@@ -1579,13 +1615,19 @@ private fun DhvaniApp(
     // places it can be mounted: the sheet a phone raises over the page, and
     // the pane a tablet keeps beside it. [docked] is the only difference
     // between the two, and only ever one of them is in the tree.
+    val playerTheme by com.music.dhvani.data.settings.AppSettings.playerTheme.collectAsStateWithLifecycle()
     val nowPlaying: @Composable (Song, Boolean) -> Unit = { song, docked ->
+        androidx.compose.runtime.CompositionLocalProvider(
+            com.music.dhvani.ui.player.LocalPlayerChrome provides (playerTheme == com.music.dhvani.data.settings.PlayerTheme.DEFAULT),
+            com.music.dhvani.ui.player.LocalChromeSoftened provides true,
+            com.music.dhvani.ui.player.LocalPlaybackPositionMs provides { player.position.positionMs },
+        ) {
         NowPlayingScreen(
             song = song,
             windowWidth = windowWidth,
             isPlaying = player.isPlaying,
             isLoading = player.isLoading,
-            positionMs = player.position.positionMs,
+            positionMs = 0L,
             bufferedPositionMs = player.position.bufferedPositionMs,
             durationMs = player.durationMs,
             onPlayPause = {
@@ -1687,9 +1729,11 @@ private fun DhvaniApp(
             },
             onOpenArtist = { id ->
                 showNowPlaying = false
-                // No artwork: this track's cover isn't the artist's
-                // picture, and the page fills its own in once loaded.
-                viewModel.openDetail(id, song.artist, "Artist", null, BrowseType.ARTIST)
+                if (id.startsWith("name:")) {
+                    viewModel.openArtistByName(id.removePrefix("name:"))
+                } else {
+                    viewModel.openDetail(id, song.artist, "Artist", null, BrowseType.ARTIST)
+                }
             },
             lyrics = lyrics,
             lyricsSource = lyricsSource,
@@ -1748,6 +1792,7 @@ private fun DhvaniApp(
                 }
             },
         )
+        }
     }
 
     Box(
@@ -1846,8 +1891,16 @@ private fun DhvaniApp(
         val onHomeRefresh: () -> Unit = remember(viewModel) {
             { viewModel.refresh(MainViewModel.Feed.HOME) }
         }
-        val onOpenReplayAction: () -> Unit = remember {
-            { showReplay = true }
+        val onOpenReplayAction: () -> Unit = remember(replayYear, replay) {
+            {
+                if (replayYear != null) {
+                    yearStoryOpen = true
+                } else if (replay.summary?.isEmpty == false) {
+                    replayStory = com.music.dhvani.ui.replay.ReplayStoryPage.ordered.first()
+                } else {
+                    showReplay = true
+                }
+            }
         }
         val onSignInAction: () -> Unit = remember { {} }
 
@@ -1911,7 +1964,7 @@ private fun DhvaniApp(
                             fadeIn(tween(180)) togetherWith fadeOut(tween(180))
                         }
                     },
-                    modifier = (if (!reduceDynamicBlur && !AppSettings.isLowEndDevice()) Modifier.hazeSource(hazeState) else Modifier)
+                    modifier = (if (!reduceDynamicBlur && !AppSettings.isLowEndDevice() && !(glassActive && glassSamplesBackdrop)) Modifier.hazeSource(hazeState) else Modifier)
                         .nestedScroll(topBarScrollConnection)
                         .then(
                             if (glassActive) {
@@ -2233,6 +2286,9 @@ private fun DhvaniApp(
                             }
                         }
                         DetailScreen(
+                            searchTrigger = detailSearchTrigger,
+                            sortTrigger = detailSortTrigger,
+                            moreTrigger = detailMoreTrigger,
                             page = page,
                             listState = detailListState,
                             onSongClick = play,
@@ -2351,6 +2407,21 @@ private fun DhvaniApp(
                             contentPadding = listPadding,
                         )
                         TAB_SEARCH -> SearchScreen(
+                            topEndAction = {
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFF1A1C24).copy(alpha = 0.88f), CircleShape)
+                                        .border(0.75.dp, Color.White.copy(alpha = 0.16f), CircleShape),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    TopBarAccountButton(
+                                        account = account,
+                                        onClick = { showSettings = true },
+                                    )
+                                }
+                            },
                             query = query,
                             onQueryChange = viewModel::onQueryChange,
                             filter = filter,
@@ -2487,7 +2558,8 @@ private fun DhvaniApp(
 
                     val isSubScreen = showSettings || showAccountScrobbling || showSources || showAppearanceSettings ||
                         settingsSubScreenTitle != null || showDiscord || showHistory ||
-                        (libraryShowAll != null && detail == null) || detail != null || showReplay
+                        (libraryShowAll != null && detail == null) || detail != null || showReplay ||
+                        (selectedTab == TAB_EXPLORE && selectedMoodGenre != null)
                     val shouldShowTopBar = isTopBarVisible || isSubScreen
 
                     val topBarSlideAnim = remember { androidx.compose.animation.core.Animatable(if (shouldShowTopBar) 0f else -1f) }
@@ -2541,7 +2613,7 @@ private fun DhvaniApp(
                             detail != null -> detail.title
                             selectedTab == TAB_SEARCH -> ""
                             selectedTab == TAB_LIBRARY -> stringResource(R.string.library)
-                            selectedTab == TAB_EXPLORE -> stringResource(R.string.explore)
+                            selectedTab == TAB_EXPLORE -> if (selectedMoodGenre != null) "" else stringResource(R.string.explore)
                             else -> tabs[selectedTab].let {
                                 if (it.label == "Play") "Listen Now" else it.label
                             }
@@ -2566,6 +2638,7 @@ private fun DhvaniApp(
                         showSettings -> ({ showSettings = false })
                         showReplay -> ({ showReplay = false })
                         detail != null -> ({ viewModel.closeDetail(); Unit })
+                        selectedTab == TAB_EXPLORE && selectedMoodGenre != null -> ({ viewModel.closeMoodGenre(); Unit })
                         else -> null
                     },
                     onLanguageClick = { showAppLanguage = true },
@@ -2591,51 +2664,175 @@ private fun DhvaniApp(
                             }
                         }
                         if (!showSettings && !showAccountScrobbling && !showSources && !showAppearanceSettings && settingsSubScreenTitle == null) {
-                            // Left of the account photo:
-                            // Listen Together and History buttons
-                            if (!showHistory && !showReplay && !showDiscord && !showListenTogether && libraryShowAll == null && detail == null) {
-                                val currentRoomState by listenTogetherManager.roomState.collectAsStateWithLifecycle()
-                                IconButton(
-                                    onClick = { showListenTogether = true },
-                                ) {
-                                    Box(contentAlignment = Alignment.TopEnd) {
-                                        Icon(
-                                            androidx.compose.material.icons.Icons.Rounded.Group,
-                                            contentDescription = "Listen Together",
-                                            tint = if (currentRoomState != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                        )
-                                        if (currentRoomState != null) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(8.dp)
-                                                    .clip(CircleShape)
-                                                    .background(Color(0xFF4CAF50))
-                                            )
-                                        }
-                                    }
-                                }
-                                IconButton(
-                                    onClick = {
-                                        showHistory = true
-                                        viewModel.loadHistory()
-                                    },
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.History,
-                                        contentDescription = "History",
-                                        tint = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                }
-                            }
                             // Left of the account photo, and only there while
                             // there is a batch to report on — see
                             // [TopBarDownloadButton], which decides that for
                             // itself rather than being told.
                             TopBarDownloadButton(onClick = { showDownloadManager = true })
-                            TopBarAccountButton(
-                                account = account,
-                                onClick = { showSettings = true },
-                            )
+                            val pillShape = RoundedCornerShape(percent = 50)
+                            val pillModifier = Modifier
+                                .height(44.dp)
+                                .clip(pillShape)
+                                .then(
+                                    if (reduceDynamicBlur) {
+                                        Modifier
+                                            .background(Color.Black.copy(alpha = 0.85f), pillShape)
+                                            .border(0.75.dp, Color.White.copy(alpha = 0.08f), pillShape)
+                                    } else if (com.music.dhvani.ui.components.LocalLiquidGlassEnabled.current &&
+                                        com.music.dhvani.ui.components.isGlassSupported()
+                                    ) {
+                                        Modifier.liquidGlass(shape = pillShape)
+                                    } else {
+                                        Modifier
+                                            .hazeEffect(
+                                                state = hazeState,
+                                                style = dev.chrisbanes.haze.materials.HazeMaterials.thin(
+                                                    Color(0xFF161922).copy(alpha = 0.55f),
+                                                ),
+                                            )
+                                            .border(0.75.dp, Color.White.copy(alpha = 0.16f), pillShape)
+                                    },
+                                )
+                                .padding(horizontal = 6.dp)
+                            if (detail != null) {
+                                val shareContext = LocalContext.current
+                                val isArtistDetail = detail.browseId.startsWith("UC")
+                                Row(
+                                    modifier = pillModifier,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    IconButton(
+                                        onClick = {
+                                            val url = if (isArtistDetail) {
+                                                "https://music.youtube.com/channel/${detail.browseId}"
+                                            } else {
+                                                "https://music.youtube.com/playlist?list=${detail.browseId.removePrefix("VL")}"
+                                            }
+                                            val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                                type = "text/plain"
+                                                putExtra(android.content.Intent.EXTRA_TEXT, url)
+                                            }
+                                            shareContext.startActivity(android.content.Intent.createChooser(intent, "Share"))
+                                        },
+                                        modifier = Modifier.size(36.dp),
+                                    ) {
+                                        Icon(
+                                            painter = androidx.compose.ui.res.painterResource(R.drawable.ic_share_ios),
+                                            contentDescription = "Share",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
+                                    Spacer(Modifier.width(8.dp))
+                                    TopBarAccountButton(
+                                        account = account,
+                                        onClick = { showSettings = true },
+                                    )
+                                }
+                            } else if (selectedTab == TAB_HOME && !showHistory && !showReplay && !showDiscord && !showListenTogether && libraryShowAll == null && selectedMoodGenre == null) {
+                                val currentRoomState by listenTogetherManager.roomState.collectAsStateWithLifecycle()
+                                Row(
+                                    modifier = pillModifier,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    val ltInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                                    val ltPressed by ltInteraction.collectIsPressedAsState()
+                                    val ltScale by animateFloatAsState(
+                                        targetValue = if (ltPressed) 0.85f else 1f,
+                                        animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.6f, stiffness = 500f),
+                                        label = "ltScale",
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .graphicsLayer {
+                                                scaleX = ltScale
+                                                scaleY = ltScale
+                                            }
+                                            .clickable(
+                                                interactionSource = ltInteraction,
+                                                indication = null,
+                                                onClick = { showListenTogether = true },
+                                            ),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Box(contentAlignment = Alignment.TopEnd) {
+                                            Icon(
+                                                androidx.compose.material.icons.Icons.Rounded.Group,
+                                                contentDescription = "Listen Together",
+                                                tint = if (currentRoomState != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                            if (currentRoomState != null) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(8.dp)
+                                                        .clip(CircleShape)
+                                                        .background(Color(0xFF4CAF50))
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Spacer(Modifier.width(4.dp))
+                                    val historyInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                                    val historyPressed by historyInteraction.collectIsPressedAsState()
+                                    val historyScale by animateFloatAsState(
+                                        targetValue = if (historyPressed) 0.85f else 1f,
+                                        animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.6f, stiffness = 500f),
+                                        label = "historyScale",
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .graphicsLayer {
+                                                scaleX = historyScale
+                                                scaleY = historyScale
+                                            }
+                                            .clickable(
+                                                interactionSource = historyInteraction,
+                                                indication = null,
+                                                onClick = {
+                                                    showHistory = true
+                                                    viewModel.loadHistory()
+                                                },
+                                            ),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.History,
+                                            contentDescription = "History",
+                                            tint = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
+                                    Spacer(Modifier.width(6.dp))
+                                    TopBarAccountButton(
+                                        account = account,
+                                        onClick = { showSettings = true },
+                                    )
+                                }
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(CircleShape)
+                                        .then(
+                                            if (com.music.dhvani.ui.components.isGlassSupported()) {
+                                                Modifier.liquidGlass(shape = CircleShape)
+                                            } else {
+                                                Modifier
+                                                    .background(Color(0xFF1A1C24).copy(alpha = 0.88f), CircleShape)
+                                                    .border(0.75.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                                            },
+                                        ),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    TopBarAccountButton(
+                                        account = account,
+                                        onClick = { showSettings = true },
+                                    )
+                                }
+                            }
                         }
                     },
                 )
@@ -2689,31 +2886,43 @@ private fun DhvaniApp(
                 val effectiveTabIndex = if (isSettingsOpen) -1 else selectedTab
 
                 if (glassActive && !hideBottomBar) {
-                    GlassNavBar(
-                        tabs = tabs,
-                        selectedIndex = effectiveTabIndex,
-                        onTabSelected = onTabSelected,
-                        scrollConnection = navBarScroll,
-                        song = player.song?.takeUnless { playerDocked },
-                        isPlaying = player.isPlaying,
-                        isLoading = player.isLoading,
-                        onPlayPause = {
-                            controller?.let { if (it.isPlaying) it.pause() else it.play() }
-                        },
-                        onNext = { controller?.seekToNextMediaItem() },
-                        onPrevious = { controller?.seekToPrevious() },
-                        onExpand = { showNowPlaying = true },
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .widthIn(max = FLOATING_BAR_MAX_WIDTH)
-                            .fillMaxWidth(),
-                    )
+                    androidx.compose.runtime.CompositionLocalProvider(
+                        com.music.dhvani.ui.player.LocalMiniPlayerPull provides playerSheetMotion,
+                        com.music.dhvani.ui.player.LocalPlayerDock provides playerDock,
+                    ) {
+                        GlassNavBar(
+                            tabs = tabs,
+                            selectedIndex = effectiveTabIndex,
+                            onTabSelected = onTabSelected,
+                            scrollConnection = navBarScroll,
+                            song = player.song?.takeUnless { playerDocked },
+                            isPlaying = player.isPlaying,
+                            isLoading = player.isLoading,
+                            onPlayPause = {
+                                controller?.let { if (it.isPlaying) it.pause() else it.play() }
+                            },
+                            onNext = { controller?.seekToNextMediaItem() },
+                            onPrevious = { controller?.seekToPrevious() },
+                            onExpand = { playerSheetMotion.open() },
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .widthIn(max = FLOATING_BAR_MAX_WIDTH)
+                                .fillMaxWidth()
+                                .graphicsLayer {
+                                    val pos = playerSheetMotion.position()
+                                    val h = playerDock.sheetTravel.takeIf { it > 0f } ?: 1f
+                                    val openF = if (!pos.isNaN() && showNowPlaying) (1f - (pos / h)).coerceIn(0f, 1f) else 0f
+                                    alpha = (1f - openF * 2.5f).coerceIn(0f, 1f)
+                                },
+                        )
+                    }
                 } else {
                     Column(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .widthIn(max = FLOATING_BAR_MAX_WIDTH)
-                            .fillMaxWidth(),
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
@@ -2830,18 +3039,60 @@ private fun DhvaniApp(
         // ---- Now Playing ----
         // Only raised where it isn't already open beside the page.
         if (!playerDocked && showNowPlaying && !showAmbientCinemaMode && playerSong != null) {
-            ModalBottomSheet(
-                onDismissRequest = { showNowPlaying = false },
-                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-                // The player fills the screen and paints its own background to
-                // the very top, so the sheet's default 28.dp top corners would
-                // only cut two notches out of the artwork behind the status bar.
-                shape = RectangleShape,
-                containerColor = Color.Transparent,
-                dragHandle = null,
-                contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
+            androidx.activity.compose.BackHandler {
+                playerSheetMotion.close()
+            }
+            androidx.compose.runtime.DisposableEffect(Unit) {
+                onDispose { playerSheetMotion.onSheetGone() }
+            }
+            val screenHeightPx = LocalContext.current.resources.displayMetrics.heightPixels.toFloat()
+            val sheetOpenFraction: () -> Float = {
+                val pos = playerSheetMotion.position()
+                if (!pos.isNaN() && screenHeightPx > 0f) {
+                    (1f - (pos / screenHeightPx)).coerceIn(0f, 1f)
+                } else {
+                    1f
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .onSizeChanged { size ->
+                        playerDock.sheetTravel = size.height.toFloat()
+                        playerSheetMotion.laidOut = true
+                    }
+                    .pointerInput(playerSheetMotion) {
+                        val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
+                        detectVerticalDragGestures(
+                            onDragStart = { tracker.resetTracking() },
+                            onVerticalDrag = { change, dragAmount ->
+                                change.consume()
+                                tracker.addPosition(change.uptimeMillis, change.position)
+                                playerSheetMotion.dragDown(dragAmount)
+                            },
+                            onDragEnd = {
+                                playerSheetMotion.release(tracker.calculateVelocity().y)
+                            },
+                            onDragCancel = {
+                                playerSheetMotion.release(0f)
+                            },
+                        )
+                    }
+                    .graphicsLayer {
+                        val f = sheetOpenFraction()
+                        alpha = f
+                        val s = 0.94f + 0.06f * f
+                        scaleX = s
+                        scaleY = s
+                    },
             ) {
-                nowPlaying(playerSong, false)
+                playerDock.sheetOffset = { playerSheetMotion.position() }
+                androidx.compose.runtime.CompositionLocalProvider(
+                    com.music.dhvani.ui.player.LocalSheetFraction provides sheetOpenFraction(),
+                    com.music.dhvani.ui.player.LocalPlayerDock provides playerDock,
+                ) {
+                    nowPlaying(playerSong, false)
+                }
             }
         }
 
@@ -2864,6 +3115,12 @@ private fun DhvaniApp(
                 )
             }
         }
+
+        com.music.dhvani.ui.replay.year.ReplayYearHost(
+            year = replayYear,
+            open = yearStoryOpen,
+            onClose = { yearStoryOpen = false },
+        )
 
         // ---- Share the Replay ----
         if (showReplayShare) {
@@ -2964,6 +3221,16 @@ private fun DhvaniApp(
                 containerColor = Color.Transparent,
                 dragHandle = null,
             ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(
+                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                            indication = null,
+                            onClick = { songActions = null },
+                        ),
+                    contentAlignment = Alignment.BottomEnd,
+                ) {
                 SongActionsSheet(
                     song = song,
                     signedIn = signedIn,
@@ -3042,6 +3309,12 @@ private fun DhvaniApp(
                             showEqualizerSheet = true
                         }
                     } else null,
+                    onOpenAutomixOverview = if (fromPlayer) {
+                        {
+                            songActions = null
+                            com.music.dhvani.ui.player.MixViewRequest.open = true
+                        }
+                    } else null,
                     onOpenAudioEffects = if (fromPlayer) {
                         {
                             songActions = null
@@ -3106,6 +3379,7 @@ private fun DhvaniApp(
                         showSongDetails = true
                     },
                 )
+                }
             }
         }
 
@@ -3224,6 +3498,9 @@ private fun DhvaniApp(
 
 
 
+        var pendingLosslessOption by remember { mutableStateOf<com.music.dhvani.ui.player.PlaybackSourceOption?>(null) }
+        var pendingHighOption by remember { mutableStateOf<com.music.dhvani.ui.player.PlaybackSourceOption?>(null) }
+
         if (showAudioQualitySheet) {
             val currentNerdStats by com.music.dhvani.data.NerdStats.current.collectAsStateWithLifecycle()
             val preferredSource by com.music.dhvani.data.settings.AppSettings.preferredPlaybackSource.collectAsStateWithLifecycle()
@@ -3245,21 +3522,35 @@ private fun DhvaniApp(
                                 controller?.swapQuality("YOUTUBE")
                             }
                             option.id == "JIOSAAVN" -> {
-                                com.music.dhvani.playback.OriginalVersion.unpin(s.videoId)
-                                com.music.dhvani.data.settings.AppSettings.setPreferredPlaybackSource("JIOSAAVN")
-                                controller?.swapQuality("JIOSAAVN")
+                                if (com.music.dhvani.data.settings.AppSettings.effectiveAudioQuality == com.music.dhvani.data.settings.AudioQuality.LOW) {
+                                    pendingHighOption = option
+                                } else {
+                                    com.music.dhvani.playback.OriginalVersion.unpin(s.videoId)
+                                    com.music.dhvani.data.settings.AppSettings.setPreferredPlaybackSource("JIOSAAVN")
+                                    controller?.swapQuality("JIOSAAVN")
+                                }
                             }
                             option.isLossless || option.id == "LOSSLESS" || option.sourceConfig?.kind?.canServeLossless == true -> {
-                                com.music.dhvani.playback.OriginalVersion.unpin(s.videoId)
-                                com.music.dhvani.playback.StreamChoice.allowSubstitutes(s.videoId)
-                                com.music.dhvani.playback.QualityUpgrade.allowUpgrades(s.videoId)
-                                com.music.dhvani.data.settings.AppSettings.setPreferredPlaybackSource(option.id)
-                                com.music.dhvani.data.settings.AppSettings.setAudioQualityWifi(com.music.dhvani.data.settings.AudioQuality.LOSSLESS)
-                                com.music.dhvani.data.settings.AppSettings.setAudioQualityCellular(com.music.dhvani.data.settings.AudioQuality.LOSSLESS)
-                                option.sourceConfig?.let { cfg ->
-                                    if (!cfg.enabled) com.music.dhvani.data.sources.SourceRegistry.setEnabled(cfg.id, true)
+                                if (com.music.dhvani.data.settings.AppSettings.autoLosslessByOutput.value &&
+                                    !com.music.dhvani.data.settings.AppSettings.isOutputHiResCapable.value
+                                ) {
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        "Needs a lossless output · connect a Dolby, Wired, or Bluetooth device",
+                                        android.widget.Toast.LENGTH_SHORT,
+                                    ).show()
+                                } else if (com.music.dhvani.data.settings.AppSettings.effectiveAudioQuality == com.music.dhvani.data.settings.AudioQuality.LOSSLESS) {
+                                    com.music.dhvani.playback.OriginalVersion.unpin(s.videoId)
+                                    com.music.dhvani.playback.StreamChoice.allowSubstitutes(s.videoId)
+                                    com.music.dhvani.playback.QualityUpgrade.allowUpgrades(s.videoId)
+                                    com.music.dhvani.data.settings.AppSettings.setPreferredPlaybackSource(option.id)
+                                    option.sourceConfig?.let { cfg ->
+                                        if (!cfg.enabled) com.music.dhvani.data.sources.SourceRegistry.setEnabled(cfg.id, true)
+                                    }
+                                    controller?.swapQuality(option.id)
+                                } else {
+                                    pendingLosslessOption = option
                                 }
-                                controller?.swapQuality(option.id)
                             }
                             else -> {
                                 com.music.dhvani.playback.OriginalVersion.unpin(s.videoId)
@@ -3274,6 +3565,113 @@ private fun DhvaniApp(
                     showSources = true
                 },
                 onDismiss = { showAudioQualitySheet = false },
+            )
+        }
+
+        pendingHighOption?.let { option ->
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { pendingHighOption = null },
+                title = { androidx.compose.material3.Text("Upgrade to High Quality?") },
+                text = {
+                    androidx.compose.material3.Text(
+                        "Your current audio quality is set to Low. Streaming High Quality (320 kbps) from ${option.title} uses more data (~77 MB/hr).",
+                    )
+                },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(
+                        onClick = {
+                            val s = player.song
+                            if (s != null) {
+                                com.music.dhvani.playback.OriginalVersion.unpin(s.videoId)
+                                com.music.dhvani.data.settings.AppSettings.setPreferredPlaybackSource(option.id)
+                                com.music.dhvani.data.settings.AppSettings.setAudioQualityWifi(com.music.dhvani.data.settings.AudioQuality.HIGH)
+                                com.music.dhvani.data.settings.AppSettings.setAudioQualityCellular(com.music.dhvani.data.settings.AudioQuality.HIGH)
+                                controller?.swapQuality(option.id)
+                            }
+                            pendingHighOption = null
+                        },
+                    ) {
+                        androidx.compose.material3.Text("Upgrade Always")
+                    }
+                },
+                dismissButton = {
+                    androidx.compose.foundation.layout.Row {
+                        androidx.compose.material3.TextButton(onClick = { pendingHighOption = null }) {
+                            androidx.compose.material3.Text("Cancel")
+                        }
+                        androidx.compose.material3.TextButton(
+                            onClick = {
+                                val s = player.song
+                                if (s != null) {
+                                    com.music.dhvani.playback.OriginalVersion.unpin(s.videoId)
+                                    controller?.swapQuality(option.id)
+                                }
+                                pendingHighOption = null
+                            },
+                        ) {
+                            androidx.compose.material3.Text("This Song Only")
+                        }
+                    }
+                },
+            )
+        }
+
+        pendingLosslessOption?.let { option ->
+            val currentQualityLabel = com.music.dhvani.data.settings.AppSettings.effectiveAudioQuality.label
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { pendingLosslessOption = null },
+                title = { androidx.compose.material3.Text("Upgrade to Lossless?") },
+                text = {
+                    androidx.compose.material3.Text(
+                        "Your current audio quality is set to $currentQualityLabel. Streaming Lossless/Hi-Res from ${option.title} uses more data (~350 MB/hr).",
+                    )
+                },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(
+                        onClick = {
+                            val s = player.song
+                            if (s != null) {
+                                com.music.dhvani.playback.OriginalVersion.unpin(s.videoId)
+                                com.music.dhvani.playback.StreamChoice.allowSubstitutes(s.videoId)
+                                com.music.dhvani.playback.QualityUpgrade.allowUpgrades(s.videoId)
+                                com.music.dhvani.data.settings.AppSettings.setPreferredPlaybackSource(option.id)
+                                com.music.dhvani.data.settings.AppSettings.setAudioQualityWifi(com.music.dhvani.data.settings.AudioQuality.LOSSLESS)
+                                com.music.dhvani.data.settings.AppSettings.setAudioQualityCellular(com.music.dhvani.data.settings.AudioQuality.LOSSLESS)
+                                option.sourceConfig?.let { cfg ->
+                                    if (!cfg.enabled) com.music.dhvani.data.sources.SourceRegistry.setEnabled(cfg.id, true)
+                                }
+                                controller?.swapQuality(option.id)
+                            }
+                            pendingLosslessOption = null
+                        },
+                    ) {
+                        androidx.compose.material3.Text("Upgrade Always")
+                    }
+                },
+                dismissButton = {
+                    androidx.compose.foundation.layout.Row {
+                        androidx.compose.material3.TextButton(onClick = { pendingLosslessOption = null }) {
+                            androidx.compose.material3.Text("Cancel")
+                        }
+                        androidx.compose.material3.TextButton(
+                            onClick = {
+                                val s = player.song
+                                if (s != null) {
+                                    com.music.dhvani.playback.OriginalVersion.unpin(s.videoId)
+                                    com.music.dhvani.playback.StreamChoice.allowSubstitutes(s.videoId)
+                                    com.music.dhvani.playback.QualityUpgrade.allowUpgrades(s.videoId)
+                                    option.sourceConfig?.let { cfg ->
+                                        if (!cfg.enabled) com.music.dhvani.data.sources.SourceRegistry.setEnabled(cfg.id, true)
+                                    }
+                                    controller?.swapQuality(option.id)
+                                }
+                                pendingLosslessOption = null
+                            },
+                        ) {
+                            androidx.compose.material3.Text("This Song Only")
+                        }
+                    }
+                },
             )
         }
 
@@ -3653,11 +4051,7 @@ private fun DhvaniApp(
             )
         }
 
-        if (showFloatingIslandPermissionDialog) {
-            FloatingDynamicIslandPermissionDialog(
-                onDismiss = { showFloatingIslandPermissionDialog = false },
-            )
-        }
+
 
         if (showListenTogether) {
             Dialog(
@@ -3844,6 +4238,8 @@ private fun DhvaniApp(
                 },
             )
         }
+
+        com.music.dhvani.ui.player.MixViewOverlay(hazeState = hazeState)
     }
 }
 

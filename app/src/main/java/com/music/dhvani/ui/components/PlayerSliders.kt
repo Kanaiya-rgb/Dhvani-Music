@@ -59,6 +59,47 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
+fun DrawScope.drawSliderTransitionMarker(
+    transitionWindow: ClosedFloatingPointRange<Float>?,
+    valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
+    centerY: Float,
+    strokeWidth: Float,
+    highlightColor: Color = Color.White,
+) {
+    if (transitionWindow == null) return
+    val rangeSpan = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.001f)
+    val fromX = size.width * ((transitionWindow.start - valueRange.start) / rangeSpan).coerceIn(0f, 1f)
+    val toX = size.width * ((transitionWindow.endInclusive - valueRange.start) / rangeSpan).coerceIn(0f, 1f)
+    val rawSpan = toX - fromX
+    if (rawSpan > 0f) {
+        val span = rawSpan.coerceAtLeast(10.dp.toPx())
+        // 1. Highlighted transition blend zone
+        drawLine(
+            brush = Brush.horizontalGradient(
+                colors = listOf(
+                    highlightColor.copy(alpha = 0.55f),
+                    highlightColor.copy(alpha = 0.25f),
+                ),
+                startX = fromX,
+                endX = fromX + span,
+            ),
+            start = Offset(fromX, centerY),
+            end = Offset(fromX + span, centerY),
+            strokeWidth = strokeWidth + 2.dp.toPx(),
+            cap = StrokeCap.Round,
+        )
+        // 2. Crisp start cue notch at transition boundary (matching track height)
+        val notchHeight = strokeWidth
+        val notchWidth = 2.5.dp.toPx()
+        drawRoundRect(
+            color = Color.White.copy(alpha = 0.95f),
+            topLeft = Offset(fromX - notchWidth / 2f, centerY - notchHeight / 2f),
+            size = Size(notchWidth, notchHeight),
+            cornerRadius = CornerRadius(notchWidth / 2f, notchWidth / 2f),
+        )
+    }
+}
+
 @Composable
 fun WavySlider(
     value: Float,
@@ -69,11 +110,12 @@ fun WavySlider(
     colors: SliderColors = SliderDefaults.colors(),
     isPlaying: Boolean = true,
     enabled: Boolean = true,
-    strokeWidth: Dp = 4.dp,
-    thumbRadius: Dp = 8.dp,
+    strokeWidth: Dp = 6.dp,
+    thumbRadius: Dp = 9.dp,
     wavelength: Dp = 24.dp,
     bufferedValue: Float = 0f,
-    bufferedColor: Color = Color.White.copy(alpha = 0.38f),
+    bufferedColor: Color = Color(0xFF666666),
+    transitionWindow: ClosedFloatingPointRange<Float>? = null,
 ) {
     val density = LocalDensity.current
     val strokeWidthPx = with(density) { strokeWidth.toPx() }
@@ -215,6 +257,9 @@ fun WavySlider(
                 )
             }
 
+            // Automix / Crossfade transition marker on track
+            drawSliderTransitionMarker(transitionWindow, valueRange, centerY, strokeWidthPx)
+
             // Active played wave path
             drawPath(
                 path = activePath,
@@ -243,7 +288,8 @@ fun SquigglySlider(
     colors: SliderColors = SliderDefaults.colors(),
     isPlaying: Boolean = true,
     bufferedValue: Float = 0f,
-    bufferedColor: Color = Color.White.copy(alpha = 0.38f),
+    bufferedColor: Color = Color(0xFF666666),
+    transitionWindow: ClosedFloatingPointRange<Float>? = null,
 ) {
     val primaryColor = colors.activeTrackColor
     val inactiveColor = colors.inactiveTrackColor
@@ -429,12 +475,41 @@ fun SquigglySlider(
                 }
             }
 
+            val transitionStartPx = transitionWindow?.let {
+                totalWidth * ((it.start - valueRange.start) / duration).coerceIn(0f, 1f)
+            }
+            val transitionEndPx = transitionWindow?.let {
+                totalWidth * ((it.endInclusive - valueRange.start) / duration).coerceIn(0f, 1f)
+            }
+
             drawPathSegment(0f, totalProgressPx, primaryColor)
             if (totalBufferedPx > totalProgressPx) {
                 drawPathSegment(totalProgressPx, totalBufferedPx, bufferedColor)
-                drawPathSegment(totalBufferedPx, totalWidth, inactiveTrackColor)
+                if (transitionStartPx != null && transitionEndPx != null && transitionEndPx > transitionStartPx) {
+                    if (transitionStartPx > totalBufferedPx) {
+                        drawPathSegment(totalBufferedPx, transitionStartPx, inactiveTrackColor)
+                        drawPathSegment(transitionStartPx, transitionEndPx, Color.White.copy(alpha = 0.60f))
+                        drawPathSegment(transitionEndPx, totalWidth, inactiveTrackColor)
+                    } else {
+                        drawPathSegment(maxOf(totalBufferedPx, transitionStartPx), transitionEndPx, Color.White.copy(alpha = 0.60f))
+                        drawPathSegment(transitionEndPx, totalWidth, inactiveTrackColor)
+                    }
+                } else {
+                    drawPathSegment(totalBufferedPx, totalWidth, inactiveTrackColor)
+                }
             } else {
-                drawPathSegment(totalProgressPx, totalWidth, inactiveTrackColor)
+                if (transitionStartPx != null && transitionEndPx != null && transitionEndPx > transitionStartPx) {
+                    if (transitionStartPx > totalProgressPx) {
+                        drawPathSegment(totalProgressPx, transitionStartPx, inactiveTrackColor)
+                        drawPathSegment(transitionStartPx, transitionEndPx, Color.White.copy(alpha = 0.60f))
+                        drawPathSegment(transitionEndPx, totalWidth, inactiveTrackColor)
+                    } else {
+                        drawPathSegment(maxOf(totalProgressPx, transitionStartPx), transitionEndPx, Color.White.copy(alpha = 0.60f))
+                        drawPathSegment(transitionEndPx, totalWidth, inactiveTrackColor)
+                    }
+                } else {
+                    drawPathSegment(totalProgressPx, totalWidth, inactiveTrackColor)
+                }
             }
 
             fun getWaveY(x: Float): Float {
@@ -472,6 +547,18 @@ fun SquigglySlider(
                 )
             }
 
+            // Automix / Crossfade transition marker notch
+            if (transitionStartPx != null) {
+                val notchWidth = 2.5.dp.toPx()
+                val notchHeight = strokeWidth
+                drawRoundRect(
+                    color = Color.White.copy(alpha = 0.95f),
+                    topLeft = Offset(transitionStartPx - notchWidth / 2f, centerY - notchHeight / 2f),
+                    size = Size(notchWidth, notchHeight),
+                    cornerRadius = CornerRadius(notchWidth / 2f, notchWidth / 2f),
+                )
+            }
+
             val barHalfHeight = (lineAmplitude + strokeWidth)
             val barWidth = 5.dp.toPx()
 
@@ -496,7 +583,7 @@ fun PlayerSliderTrack(
     colors: SliderColors = SliderDefaults.colors(),
     trackHeight: Dp = 10.dp,
     bufferedValue: Float = 0f,
-    bufferedColor: Color = Color.White.copy(alpha = 0.38f),
+    bufferedColor: Color = Color(0xFF666666),
     transitionWindow: ClosedFloatingPointRange<Float>? = null,
     transitionMarkerColor: Color = Color.White.copy(alpha = 0.65f),
 ) {
@@ -534,35 +621,8 @@ fun PlayerSliderTrack(
             )
         }
 
-        // Automix upcoming transition window (drawn on top of buffered, below active played progress)
-        transitionWindow?.let { window ->
-            val fromX = size.width * ((window.start - valueRange.start) / rangeSpan).coerceIn(0f, 1f)
-            val toX = size.width * ((window.endInclusive - valueRange.start) / rangeSpan).coerceIn(0f, 1f)
-            if (toX > fromX) {
-                drawLine(
-                    color = transitionMarkerColor,
-                    start = Offset(fromX, centerY),
-                    end = Offset(toX, centerY),
-                    strokeWidth = stroke,
-                    cap = StrokeCap.Round,
-                )
-            }
-        }
-
-        // Automix upcoming transition window (drawn on top of buffered, below active played progress)
-        transitionWindow?.let { window ->
-            val fromX = size.width * ((window.start - valueRange.start) / rangeSpan).coerceIn(0f, 1f)
-            val toX = size.width * ((window.endInclusive - valueRange.start) / rangeSpan).coerceIn(0f, 1f)
-            if (toX > fromX) {
-                drawLine(
-                    color = transitionMarkerColor,
-                    start = Offset(fromX, centerY),
-                    end = Offset(toX, centerY),
-                    strokeWidth = stroke,
-                    cap = StrokeCap.Round,
-                )
-            }
-        }
+        // Automix / Crossfade upcoming transition window (drawn on top of buffered, below active played progress)
+        drawSliderTransitionMarker(transitionWindow, valueRange, centerY, stroke)
 
         // Active played progress
         if (fraction > 0f) {
@@ -591,7 +651,8 @@ fun NeonGlowSlider(
     isPlaying: Boolean = true,
     enabled: Boolean = true,
     bufferedValue: Float = 0f,
-    bufferedColor: Color = Color.White.copy(alpha = 0.38f),
+    bufferedColor: Color = Color(0xFF666666),
+    transitionWindow: ClosedFloatingPointRange<Float>? = null,
 ) {
     val rangeSpan = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.001f)
     val normalizedValue = ((value - valueRange.start) / rangeSpan).coerceIn(0f, 1f)
@@ -659,8 +720,8 @@ fun NeonGlowSlider(
             // Inactive track (hollow dark neon outline)
             drawRoundRect(
                 color = inactiveColor,
-                topLeft = Offset(0f, centerY - 2.5.dp.toPx()),
-                size = Size(trackWidth, 5.dp.toPx()),
+                topLeft = Offset(0f, centerY - 3.5.dp.toPx()),
+                size = Size(trackWidth, 7.dp.toPx()),
                 cornerRadius = CornerRadius(10f, 10f),
             )
 
@@ -668,11 +729,20 @@ fun NeonGlowSlider(
             if (bufferedX > 0f) {
                 drawRoundRect(
                     color = bufferedColor,
-                    topLeft = Offset(0f, centerY - 2.5.dp.toPx()),
-                    size = Size(bufferedX, 5.dp.toPx()),
+                    topLeft = Offset(0f, centerY - 3.5.dp.toPx()),
+                    size = Size(bufferedX, 7.dp.toPx()),
                     cornerRadius = CornerRadius(10f, 10f),
                 )
             }
+
+            // Automix / Crossfade transition marker
+            drawSliderTransitionMarker(
+                transitionWindow = transitionWindow,
+                valueRange = valueRange,
+                centerY = centerY,
+                strokeWidth = 7.dp.toPx(),
+                highlightColor = activeColor,
+            )
 
             // Active Track Multi-layered Neon Bloom
             if (progressX > 0f) {
@@ -681,7 +751,7 @@ fun NeonGlowSlider(
                     color = activeColor.copy(alpha = 0.15f * if (isPlaying) pulse else 1f),
                     start = Offset(0f, centerY),
                     end = Offset(progressX, centerY),
-                    strokeWidth = 18.dp.toPx(),
+                    strokeWidth = 20.dp.toPx(),
                     cap = StrokeCap.Round,
                 )
                 // Mid glow 2
@@ -689,7 +759,7 @@ fun NeonGlowSlider(
                     color = activeColor.copy(alpha = 0.35f * if (isPlaying) pulse else 1f),
                     start = Offset(0f, centerY),
                     end = Offset(progressX, centerY),
-                    strokeWidth = 10.dp.toPx(),
+                    strokeWidth = 12.dp.toPx(),
                     cap = StrokeCap.Round,
                 )
                 // Core beam 1
@@ -697,7 +767,7 @@ fun NeonGlowSlider(
                     color = activeColor,
                     start = Offset(0f, centerY),
                     end = Offset(progressX, centerY),
-                    strokeWidth = 4.dp.toPx(),
+                    strokeWidth = 7.dp.toPx(),
                     cap = StrokeCap.Round,
                 )
                 // Hyper-bright center filament
@@ -705,7 +775,7 @@ fun NeonGlowSlider(
                     color = Color.White.copy(alpha = 0.85f),
                     start = Offset(0f, centerY),
                     end = Offset(progressX, centerY),
-                    strokeWidth = 1.5.dp.toPx(),
+                    strokeWidth = 2.5.dp.toPx(),
                     cap = StrokeCap.Round,
                 )
 
@@ -745,7 +815,8 @@ fun GradientFlowSlider(
     isPlaying: Boolean = true,
     enabled: Boolean = true,
     bufferedValue: Float = 0f,
-    bufferedColor: Color = Color.White.copy(alpha = 0.38f),
+    bufferedColor: Color = Color(0xFF666666),
+    transitionWindow: ClosedFloatingPointRange<Float>? = null,
 ) {
     val rangeSpan = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.001f)
     val normalizedValue = ((value - valueRange.start) / rangeSpan).coerceIn(0f, 1f)
@@ -809,7 +880,7 @@ fun GradientFlowSlider(
             val progressX = (trackW * displayValue).coerceIn(0f, trackW)
             val bufferedFrac = ((bufferedValue - valueRange.start) / rangeSpan).coerceIn(0f, 1f)
             val bufferedX = (trackW * bufferedFrac).coerceIn(0f, trackW)
-            val trackH = (if (isDragging) 8.dp else 6.dp).toPx()
+            val trackH = (if (isDragging) 10.dp else 8.dp).toPx()
 
             // Inactive track capsule
             drawRoundRect(
@@ -828,6 +899,15 @@ fun GradientFlowSlider(
                     cornerRadius = CornerRadius(trackH / 2f, trackH / 2f),
                 )
             }
+
+            // Automix / Crossfade transition marker
+            drawSliderTransitionMarker(
+                transitionWindow = transitionWindow,
+                valueRange = valueRange,
+                centerY = centerY,
+                strokeWidth = trackH,
+                highlightColor = baseColor,
+            )
 
             // Dynamic Aurora Gradient across progress
             if (progressX > 0f) {
@@ -888,7 +968,8 @@ fun CosmicSlider(
     isPlaying: Boolean = true,
     enabled: Boolean = true,
     bufferedValue: Float = 0f,
-    bufferedColor: Color = Color.White.copy(alpha = 0.38f),
+    bufferedColor: Color = Color(0xFF666666),
+    transitionWindow: ClosedFloatingPointRange<Float>? = null,
 ) {
     val rangeSpan = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.001f)
     val normalizedValue = ((value - valueRange.start) / rangeSpan).coerceIn(0f, 1f)
@@ -958,7 +1039,7 @@ fun CosmicSlider(
                 color = inactive,
                 start = Offset(0f, centerY),
                 end = Offset(totalW, centerY),
-                strokeWidth = 3.dp.toPx(),
+                strokeWidth = 7.dp.toPx(),
                 cap = StrokeCap.Round,
             )
 
@@ -968,10 +1049,19 @@ fun CosmicSlider(
                     color = bufferedColor,
                     start = Offset(0f, centerY),
                     end = Offset(bufferedX, centerY),
-                    strokeWidth = 3.dp.toPx(),
+                    strokeWidth = 7.dp.toPx(),
                     cap = StrokeCap.Round,
                 )
             }
+
+            // Automix / Crossfade transition marker
+            drawSliderTransitionMarker(
+                transitionWindow = transitionWindow,
+                valueRange = valueRange,
+                centerY = centerY,
+                strokeWidth = 8.dp.toPx(),
+                highlightColor = primary,
+            )
 
             // Galactic core line
             if (progressX > 0f) {
@@ -979,7 +1069,7 @@ fun CosmicSlider(
                     color = primary,
                     start = Offset(0f, centerY),
                     end = Offset(progressX, centerY),
-                    strokeWidth = 4.dp.toPx(),
+                    strokeWidth = 8.dp.toPx(),
                     cap = StrokeCap.Round,
                 )
 
@@ -1029,7 +1119,8 @@ fun LiquidLavaSlider(
     isPlaying: Boolean = true,
     enabled: Boolean = true,
     bufferedValue: Float = 0f,
-    bufferedColor: Color = Color.White.copy(alpha = 0.38f),
+    bufferedColor: Color = Color(0xFF666666),
+    transitionWindow: ClosedFloatingPointRange<Float>? = null,
 ) {
     val rangeSpan = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.001f)
     val normalizedValue = ((value - valueRange.start) / rangeSpan).coerceIn(0f, 1f)
@@ -1112,6 +1203,15 @@ fun LiquidLavaSlider(
                 )
             }
 
+            // Automix / Crossfade transition marker
+            drawSliderTransitionMarker(
+                transitionWindow = transitionWindow,
+                valueRange = valueRange,
+                centerY = centerY,
+                strokeWidth = 8.dp.toPx(),
+                highlightColor = primary,
+            )
+
             if (progressX > 0f) {
                 // Organic morphing lava body
                 val path = Path()
@@ -1166,7 +1266,8 @@ fun AudioBarsSlider(
     isPlaying: Boolean = true,
     enabled: Boolean = true,
     bufferedValue: Float = 0f,
-    bufferedColor: Color = Color.White.copy(alpha = 0.38f),
+    bufferedColor: Color = Color(0xFF666666),
+    transitionWindow: ClosedFloatingPointRange<Float>? = null,
 ) {
     val rangeSpan = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.001f)
     val normalizedValue = ((value - valueRange.start) / rangeSpan).coerceIn(0f, 1f)
@@ -1235,11 +1336,21 @@ fun AudioBarsSlider(
             val gap = 3.dp.toPx()
             val barW = (totalW - (barCount - 1) * gap) / barCount
 
+            val transitionStartFrac = transitionWindow?.let {
+                ((it.start - valueRange.start) / rangeSpan).coerceIn(0f, 1f)
+            }
+            val transitionEndFrac = transitionWindow?.let {
+                ((it.endInclusive - valueRange.start) / rangeSpan).coerceIn(0f, 1f)
+            }
+            val startX = transitionStartFrac?.let { it * totalW }
+            val endX = transitionEndFrac?.let { it * totalW }
+
             for (i in 0 until barCount) {
                 val barLeft = i * (barW + gap)
                 val barCenter = barLeft + barW / 2f
                 val isPlayed = barCenter <= progressX
                 val isBuffered = !isPlayed && barCenter <= bufferedX
+                val inTransition = !isPlayed && startX != null && endX != null && barCenter >= startX && barCenter <= endX
 
                 // Height modulation simulating an audio spectrum
                 val factor = ((i * 3.7f) % 7f) / 7f
@@ -1249,6 +1360,7 @@ fun AudioBarsSlider(
                 val barColor = when {
                     isPlayed -> primary
                     isBuffered -> bufferedColor
+                    inTransition -> Color.White.copy(alpha = 0.75f)
                     else -> inactive
                 }
 
@@ -1257,6 +1369,18 @@ fun AudioBarsSlider(
                     topLeft = Offset(barLeft, centerY - barH / 2f),
                     size = Size(barW, barH),
                     cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
+                )
+            }
+
+            // Crisp start cue notch at transition boundary
+            if (startX != null) {
+                val notchW = 2.5.dp.toPx()
+                val notchH = 18.dp.toPx()
+                drawRoundRect(
+                    color = Color.White.copy(alpha = 0.95f),
+                    topLeft = Offset(startX - notchW / 2f, centerY - notchH / 2f),
+                    size = Size(notchW, notchH),
+                    cornerRadius = CornerRadius(notchW / 2f, notchW / 2f),
                 )
             }
 
@@ -1286,7 +1410,8 @@ fun RetroDotMatrixSlider(
     isPlaying: Boolean = true,
     enabled: Boolean = true,
     bufferedValue: Float = 0f,
-    bufferedColor: Color = Color.White.copy(alpha = 0.38f),
+    bufferedColor: Color = Color(0xFF666666),
+    transitionWindow: ClosedFloatingPointRange<Float>? = null,
 ) {
     val rangeSpan = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.001f)
     val normalizedValue = ((value - valueRange.start) / rangeSpan).coerceIn(0f, 1f)
@@ -1346,16 +1471,27 @@ fun RetroDotMatrixSlider(
             val colGap = (totalW - cols * dotRadius * 2f) / (cols - 1).coerceAtLeast(1)
             val rowGap = 3.dp.toPx()
 
+            val transitionStartFrac = transitionWindow?.let {
+                ((it.start - valueRange.start) / rangeSpan).coerceIn(0f, 1f)
+            }
+            val transitionEndFrac = transitionWindow?.let {
+                ((it.endInclusive - valueRange.start) / rangeSpan).coerceIn(0f, 1f)
+            }
+            val startX = transitionStartFrac?.let { it * totalW }
+            val endX = transitionEndFrac?.let { it * totalW }
+
             for (c in 0 until cols) {
                 val cx = c * (dotRadius * 2f + colGap) + dotRadius
                 val isLit = cx <= progressX
                 val isBuffered = !isLit && cx <= bufferedX
+                val inTransition = !isLit && startX != null && endX != null && cx >= startX && cx <= endX
 
                 for (r in 0 until rows) {
                     val cy = centerY + (r - 1) * (dotRadius * 2f + rowGap)
                     val dotColor = when {
                         isLit -> if (c >= cols * 0.85f) Color(0xFFFF4D4D) else primary
                         isBuffered -> bufferedColor
+                        inTransition -> Color.White.copy(alpha = 0.85f)
                         else -> inactive
                     }
 
@@ -1365,6 +1501,18 @@ fun RetroDotMatrixSlider(
                         center = Offset(cx, cy),
                     )
                 }
+            }
+
+            // Crisp start cue notch at transition boundary
+            if (startX != null) {
+                val notchW = 2.5.dp.toPx()
+                val notchH = 18.dp.toPx()
+                drawRoundRect(
+                    color = Color.White.copy(alpha = 0.95f),
+                    topLeft = Offset(startX - notchW / 2f, centerY - notchH / 2f),
+                    size = Size(notchW, notchH),
+                    cornerRadius = CornerRadius(notchW / 2f, notchW / 2f),
+                )
             }
 
             // Knob badge
@@ -1396,7 +1544,8 @@ fun VinylGrooveSlider(
     isPlaying: Boolean = true,
     enabled: Boolean = true,
     bufferedValue: Float = 0f,
-    bufferedColor: Color = Color.White.copy(alpha = 0.38f),
+    bufferedColor: Color = Color(0xFF666666),
+    transitionWindow: ClosedFloatingPointRange<Float>? = null,
 ) {
     val rangeSpan = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.001f)
     val normalizedValue = ((value - valueRange.start) / rangeSpan).coerceIn(0f, 1f)
@@ -1481,6 +1630,15 @@ fun VinylGrooveSlider(
                 }
             }
 
+            // Automix / Crossfade transition marker
+            drawSliderTransitionMarker(
+                transitionWindow = transitionWindow,
+                valueRange = valueRange,
+                centerY = centerY,
+                strokeWidth = 12.dp.toPx(),
+                highlightColor = primary,
+            )
+
             // Stylus Needle head
             val needleW = 8.dp.toPx()
             val needleH = 18.dp.toPx()
@@ -1514,7 +1672,8 @@ fun CyberBeamSlider(
     isPlaying: Boolean = true,
     enabled: Boolean = true,
     bufferedValue: Float = 0f,
-    bufferedColor: Color = Color.White.copy(alpha = 0.38f),
+    bufferedColor: Color = Color(0xFF666666),
+    transitionWindow: ClosedFloatingPointRange<Float>? = null,
 ) {
     val rangeSpan = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.001f)
     val normalizedValue = ((value - valueRange.start) / rangeSpan).coerceIn(0f, 1f)
@@ -1585,12 +1744,21 @@ fun CyberBeamSlider(
             drawLine(inactive, Offset(totalW, centerY - bracketH), Offset(totalW, centerY + bracketH), 2.dp.toPx())
 
             // Laser rail
-            drawLine(inactive, Offset(0f, centerY), Offset(totalW, centerY), 3.dp.toPx())
+            drawLine(inactive, Offset(0f, centerY), Offset(totalW, centerY), 7.dp.toPx())
 
             // Buffered laser rail glow
             if (bufferedX > 0f) {
-                drawLine(bufferedColor, Offset(0f, centerY), Offset(bufferedX, centerY), 3.5.dp.toPx())
+                drawLine(bufferedColor, Offset(0f, centerY), Offset(bufferedX, centerY), 7.dp.toPx())
             }
+
+            // Automix / Crossfade transition marker
+            drawSliderTransitionMarker(
+                transitionWindow = transitionWindow,
+                valueRange = valueRange,
+                centerY = centerY,
+                strokeWidth = 7.dp.toPx(),
+                highlightColor = primary,
+            )
 
             if (progressX > 0f) {
                 // High voltage laser beam
@@ -1598,7 +1766,7 @@ fun CyberBeamSlider(
                     color = primary,
                     start = Offset(0f, centerY),
                     end = Offset(progressX, centerY),
-                    strokeWidth = 5.dp.toPx(),
+                    strokeWidth = 8.dp.toPx(),
                     cap = StrokeCap.Square,
                 )
 
@@ -1649,7 +1817,7 @@ fun DynamicPlayerSlider(
     mixing: Boolean = false,
     transitionWindow: ClosedFloatingPointRange<Float>? = null,
     bufferedValue: Float = 0f,
-    bufferedColor: Color = Color.White.copy(alpha = 0.38f),
+    bufferedColor: Color = Color(0xFF666666),
 ) {
     val artworkSliderColors = SliderDefaults.colors(
         activeTrackColor = activeColor,
@@ -1668,6 +1836,7 @@ fun DynamicPlayerSlider(
                 modifier = modifier.fillMaxWidth(),
                 bufferedValue = bufferedValue,
                 bufferedColor = bufferedColor,
+                transitionWindow = transitionWindow,
             )
         }
         sliderStyle == SliderStyle.WAVY -> {
@@ -1680,6 +1849,7 @@ fun DynamicPlayerSlider(
                 modifier = modifier.fillMaxWidth(),
                 bufferedValue = bufferedValue,
                 bufferedColor = bufferedColor,
+                transitionWindow = transitionWindow,
             )
         }
         sliderStyle == SliderStyle.SLIM -> {
@@ -1694,6 +1864,7 @@ fun DynamicPlayerSlider(
                 inactiveColor = inactiveColor,
                 bufferedValue = bufferedValue,
                 bufferedColor = bufferedColor,
+                transitionWindow = transitionWindow,
             )
         }
         sliderStyle == SliderStyle.MATERIAL -> {
@@ -1709,6 +1880,7 @@ fun DynamicPlayerSlider(
                         colors = artworkSliderColors,
                         bufferedValue = bufferedValue,
                         bufferedColor = bufferedColor,
+                        transitionWindow = transitionWindow,
                     )
                 },
             )
@@ -1723,6 +1895,7 @@ fun DynamicPlayerSlider(
                 modifier = modifier.fillMaxWidth(),
                 bufferedValue = bufferedValue,
                 bufferedColor = bufferedColor,
+                transitionWindow = transitionWindow,
             )
         }
         sliderStyle == SliderStyle.GRADIENT_FLOW -> {
@@ -1735,6 +1908,7 @@ fun DynamicPlayerSlider(
                 modifier = modifier.fillMaxWidth(),
                 bufferedValue = bufferedValue,
                 bufferedColor = bufferedColor,
+                transitionWindow = transitionWindow,
             )
         }
         sliderStyle == SliderStyle.COSMIC -> {
@@ -1747,6 +1921,7 @@ fun DynamicPlayerSlider(
                 modifier = modifier.fillMaxWidth(),
                 bufferedValue = bufferedValue,
                 bufferedColor = bufferedColor,
+                transitionWindow = transitionWindow,
             )
         }
         sliderStyle == SliderStyle.LIQUID_LAVA -> {
@@ -1759,6 +1934,7 @@ fun DynamicPlayerSlider(
                 modifier = modifier.fillMaxWidth(),
                 bufferedValue = bufferedValue,
                 bufferedColor = bufferedColor,
+                transitionWindow = transitionWindow,
             )
         }
         sliderStyle == SliderStyle.AUDIO_BARS -> {
@@ -1771,6 +1947,7 @@ fun DynamicPlayerSlider(
                 modifier = modifier.fillMaxWidth(),
                 bufferedValue = bufferedValue,
                 bufferedColor = bufferedColor,
+                transitionWindow = transitionWindow,
             )
         }
         sliderStyle == SliderStyle.RETRO_LED -> {
@@ -1783,6 +1960,7 @@ fun DynamicPlayerSlider(
                 modifier = modifier.fillMaxWidth(),
                 bufferedValue = bufferedValue,
                 bufferedColor = bufferedColor,
+                transitionWindow = transitionWindow,
             )
         }
         sliderStyle == SliderStyle.VINYL_GROOVE -> {
@@ -1795,6 +1973,7 @@ fun DynamicPlayerSlider(
                 modifier = modifier.fillMaxWidth(),
                 bufferedValue = bufferedValue,
                 bufferedColor = bufferedColor,
+                transitionWindow = transitionWindow,
             )
         }
         sliderStyle == SliderStyle.CYBER_BEAM -> {
@@ -1807,6 +1986,7 @@ fun DynamicPlayerSlider(
                 modifier = modifier.fillMaxWidth(),
                 bufferedValue = bufferedValue,
                 bufferedColor = bufferedColor,
+                transitionWindow = transitionWindow,
             )
         }
         else -> {

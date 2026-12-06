@@ -240,18 +240,32 @@ fun RingtoneTrimmerSheet(
         }
     }
 
+    val sheetShape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
+    val sheetAccent = MaterialTheme.colorScheme.primary
+
     ModalBottomSheet(
         onDismissRequest = {
             previewPlayer.stop()
             onDismiss()
         },
         sheetState = sheetState,
-        containerColor = Color(0xFF14171C),
+        shape = sheetShape,
+        containerColor = Color.Transparent,
+        scrimColor = Color.Black.copy(alpha = 0.65f),
         dragHandle = null,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .clip(sheetShape)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            androidx.compose.ui.graphics.lerp(Color(0xFF141824), sheetAccent, 0.35f).copy(alpha = 0.92f),
+                            Color(0xFF0B0D13).copy(alpha = 0.98f),
+                        ),
+                    ),
+                )
                 .padding(horizontal = 20.dp, vertical = 16.dp)
                 .navigationBarsPadding()
                 .verticalScroll(rememberScrollState()),

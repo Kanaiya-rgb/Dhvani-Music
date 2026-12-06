@@ -330,29 +330,48 @@ fun AudioQualityPickerSheet(
 
     val screenHeight = LocalConfiguration.current.screenHeightDp.dp
 
+    val sheetShape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
+    val sheetAccent = MaterialTheme.colorScheme.primary
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
-        containerColor = Color(0xFF0F1118),
+        shape = sheetShape,
+        containerColor = Color.Transparent,
         scrimColor = Color.Black.copy(alpha = 0.65f),
-        dragHandle = {
-            BottomSheetDefaults.DragHandle(
-                color = Color.White.copy(alpha = 0.22f),
-                width = 36.dp,
-                height = 4.dp,
-            )
-        },
+        dragHandle = null,
         modifier = modifier.fillMaxWidth(),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .clip(sheetShape)
+                .background(
+                    androidx.compose.ui.graphics.Brush.verticalGradient(
+                        listOf(
+                            androidx.compose.ui.graphics.lerp(Color(0xFF141824), sheetAccent, 0.35f).copy(alpha = 0.92f),
+                            Color(0xFF0B0D13).copy(alpha = 0.98f),
+                        ),
+                    ),
+                )
                 .heightIn(max = screenHeight * 0.82f)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp, bottom = 4.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(width = 36.dp, height = 4.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.25f)),
+                )
+            }
             // Header with title & current live format summary
             Column(
                 modifier = Modifier
@@ -608,14 +627,14 @@ private fun QualityOptionCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // Icon container
             Box(
                 modifier = Modifier
-                    .size(38.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .size(32.dp)
+                    .clip(RoundedCornerShape(8.dp))
                     .background(iconBg),
                 contentAlignment = Alignment.Center,
             ) {
@@ -623,11 +642,11 @@ private fun QualityOptionCard(
                     imageVector = icon,
                     contentDescription = null,
                     tint = iconTint,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(18.dp),
                 )
             }
 
-            Spacer(Modifier.width(13.dp))
+            Spacer(Modifier.width(10.dp))
 
             // Title & Status details column
             Column(
@@ -645,40 +664,58 @@ private fun QualityOptionCard(
                     overflow = TextOverflow.Ellipsis,
                 )
 
-                Spacer(Modifier.height(3.dp))
+                Spacer(Modifier.height(2.dp))
 
-                // Short status / detail line
+                // Compact status dot + short detail
                 when (availability) {
                     is SourceAvailability.Available -> {
-                        val displayText = if (availability.detail.startsWith("Available", ignoreCase = true)) {
-                            availability.detail
-                        } else {
-                            "Available • ${availability.detail}"
+                        val detailText = availability.detail
+                            .removePrefix("Available • ")
+                            .removePrefix("Available ")
+                            .trim()
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF4ADE80)),
+                            )
+                            if (detailText.isNotEmpty()) {
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = detailText,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Normal,
+                                    ),
+                                    color = if (isSelected) primaryColor.copy(alpha = 0.90f) else Color.White.copy(alpha = 0.55f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
-                        Text(
-                            text = displayText,
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Normal,
-                            ),
-                            color = if (isSelected) primaryColor.copy(alpha = 0.90f) else Color.White.copy(alpha = 0.55f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
                     }
                     is SourceAvailability.Unavailable -> {
                         val isSessionPrompt = availability.message.contains("Verif", ignoreCase = true) ||
                             availability.message.contains("Session", ignoreCase = true)
-                        Text(
-                            text = availability.message.ifBlank { "Not available for this track" },
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Normal,
-                            ),
-                            color = if (isSessionPrompt) Color(0xFFFBBF24) else Color(0xFFF87171).copy(alpha = 0.85f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isSessionPrompt) Color(0xFFFBBF24) else Color(0xFFF87171)),
+                            )
+                            if (isSessionPrompt) {
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = availability.message,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                                    color = Color(0xFFFBBF24),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
                     }
                     is SourceAvailability.Checking -> {
                         Row(verticalAlignment = Alignment.CenterVertically) {

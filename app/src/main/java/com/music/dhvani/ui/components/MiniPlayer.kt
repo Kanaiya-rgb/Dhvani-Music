@@ -1,5 +1,9 @@
 package com.music.dhvani.ui.components
 
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+
 
 
 
@@ -19,6 +23,10 @@ import androidx.compose.foundation.border
 
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 
 
 
@@ -644,7 +652,7 @@ fun MiniPlayer(
 
 
 
-                Modifier.background(Color(0xFF161922).copy(alpha = 0.88f))
+                Modifier.background(Color(0xFF0E0E12))
 
 
 
@@ -652,7 +660,7 @@ fun MiniPlayer(
 
 
 
-                Modifier.hazeEffect(state = hazeState, style = HazeMaterials.thin(Color(0xFF161922).copy(alpha = 0.55f)))
+                Modifier.hazeEffect(state = hazeState, style = HazeMaterials.regular(Color(0xFF14161D).copy(alpha = 0.72f)))
 
 
 
@@ -929,13 +937,76 @@ fun MiniPlayer(
 
 
                 shape,
-
-
-
             )
-
-
-
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val pointerId = down.id
+                    var totalX = 0f
+                    var totalY = 0f
+                    var directionLocked = false
+                    var isVertical = false
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                        if (!change.pressed) {
+                            if (directionLocked) {
+                                if (isVertical && totalY < -28f) {
+                                    haptics.play(Haptic.Expand)
+                                    onExpand()
+                                } else if (!isVertical) {
+                                    if (totalX < -50f) {
+                                        haptics.play(Haptic.SkipNext)
+                                        onNext()
+                                    } else if (totalX > 50f) {
+                                        haptics.play(Haptic.SkipPrevious)
+                                        onPrevious()
+                                    }
+                                }
+                            }
+                            break
+                        }
+                        val dx = change.positionChange().x
+                        val dy = change.positionChange().y
+                        totalX += dx
+                        totalY += dy
+                        if (!directionLocked) {
+                            val slop = viewConfiguration.touchSlop
+                            if (kotlin.math.hypot(totalX, totalY) > slop) {
+                                directionLocked = true
+                                isVertical = kotlin.math.abs(totalY) > kotlin.math.abs(totalX)
+                                change.consume()
+                            }
+                        } else {
+                            change.consume()
+                        }
+                    }
+                }
+            }
+            .then(
+                run {
+                    val pull = com.music.dhvani.ui.player.LocalMiniPlayerPull.current
+                    if (pull != null) {
+                        Modifier.pointerInput(pull) {
+                            val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
+                            detectVerticalDragGestures(
+                                onDragStart = { tracker.resetTracking() },
+                                onVerticalDrag = { change, dragAmount ->
+                                    change.consume()
+                                    tracker.addPosition(change.uptimeMillis, change.position)
+                                    pull.drag(dragAmount)
+                                },
+                                onDragEnd = {
+                                    pull.release(tracker.calculateVelocity().y)
+                                },
+                                onDragCancel = {
+                                    pull.release(0f)
+                                },
+                            )
+                        }
+                    } else Modifier
+                },
+            )
             .clickable(onClick = onExpand),
 
 
@@ -980,6 +1051,16 @@ fun MiniPlayer(
 
 
 
+            val dock = com.music.dhvani.ui.player.LocalPlayerDock.current
+            Box(
+                modifier = Modifier
+                    .onGloballyPositioned { coords ->
+                        dock?.reportMiniArt(coords, 8.dp)
+                    }
+                    .graphicsLayer {
+                        alpha = if (dock?.coversMiniArt == true) 0f else 1f
+                    },
+            ) {
             AsyncImage(
 
 
@@ -1013,6 +1094,7 @@ fun MiniPlayer(
 
 
             )
+            }
 
 
 

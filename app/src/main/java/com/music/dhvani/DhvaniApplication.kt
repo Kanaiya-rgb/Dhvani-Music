@@ -74,6 +74,8 @@ class DhvaniApplication : Application(), SingletonImageLoader.Factory {
             ListeningStats.init(this@DhvaniApplication)
             ArtistFacts.init(this@DhvaniApplication)
             AudioCache.init(this@DhvaniApplication)
+            com.music.dhvani.playback.OutputDeviceCapability.init(this@DhvaniApplication)
+            com.music.dhvani.data.lyrics.LyricsRepository.init(this@DhvaniApplication)
             com.music.dhvani.playback.OriginalVersion.init(this@DhvaniApplication)
             com.music.dhvani.data.canvas.CanvasCache.init(this@DhvaniApplication)
             com.music.dhvani.data.canvas.CanvasRepository.init(this@DhvaniApplication)

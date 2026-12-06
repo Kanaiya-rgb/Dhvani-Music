@@ -1,0 +1,20 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24"
+    android:tint="?attr/colorControlNormal">
+
+    <!-- Main Media Box (Play Cutout + Bottom-Right Badge Gap) -->
+    <path
+        android:fillColor="#FF000000"
+        android:fillType="evenOdd"
+        android:pathData="M5,4 C3.343,4 2,5.343 2,7 L2,16 C2,17.657 3.343,19 5,19 L13.6,19 A5,5 0 0,1 21,13.6 L21,7 C21,5.343 19.657,4 18,4 L5,4 Z M9.75,8.85 C9.75,8.43 10.21,8.18 10.57,8.4 L14.25,10.7 C14.58,10.91 14.58,11.39 14.25,11.6 L10.57,13.9 C10.21,14.12 9.75,13.87 9.75,13.45 L9.75,8.85 Z" />
+
+    <!-- Alert Badge with Transparent Exclamation (!) Cutout -->
+    <path
+        android:fillColor="#FF000000"
+        android:fillType="evenOdd"
+        android:pathData="M18.5,14.2 A3.8,3.8 0 1,0 18.5,21.8 A3.8,3.8 0 1,0 18.5,14.2 Z M18.5,15.8 C18.831,15.8 19.1,16.069 19.1,16.4 L19.1,17.8 C19.1,18.131 18.831,18.4 18.5,18.4 C18.169,18.4 17.9,18.131 17.9,17.8 L17.9,16.4 C17.9,16.069 18.169,15.8 18.5,15.8 Z M18.5,19.12 A0.68,0.68 0 1,0 18.5,20.48 A0.68,0.68 0 1,0 18.5,19.12 Z" />
+
+</vector>

@@ -1,10 +1,26 @@
 package com.music.dhvani.ui.components
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.graphics.vector.toPath
 import androidx.compose.ui.res.painterResource
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DownloadDone
@@ -135,24 +151,106 @@ fun LanguageBadgePill(
 }
 
 /**
- * Official compact explicit content advisory badge ([E]) for mature tracks,
- * using Windows 11 Fluent styled metallic gradient advisory icon from Icons8.
+ * Official explicit content advisory badge ([E]) for mature tracks with
+ * sweeping metallic gradient and subtle breathing animation.
  */
 @Composable
 fun ExplicitBadge(
     modifier: Modifier = Modifier,
-    tint: Color? = null,
-    background: Color? = null,
-    border: Color? = null,
-    size: Dp = 11.5.dp,
+    size: Dp = 12.dp,
+    animated: Boolean = true,
 ) {
-    Image(
-        painter = painterResource(id = R.drawable.ic_explicit),
-        contentDescription = "Explicit content",
+    val transition = rememberInfiniteTransition(label = "explicit_anim")
+    val sweepProgress by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 3800, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "explicit_sweep",
+    )
+    val breatheProgress by transition.animateFloat(
+        initialValue = 1f,
+        targetValue = 1.03f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2000, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "explicit_breathe",
+    )
+
+    val letterEPath = remember {
+        PathParser().parsePathString(
+            "M 24 20.5 H 40 A 2 2 0 0 1 42 22.5 V 23.5 A 2 2 0 0 1 40 25.5 H 28.5 V 29.5 H 38 A 2 2 0 0 1 40 31.5 V 32.5 A 2 2 0 0 1 38 34.5 H 28.5 V 38.5 H 40 A 2 2 0 0 1 42 40.5 V 41.5 A 2 2 0 0 1 40 43.5 H 24 A 2.5 2.5 0 0 1 21.5 41 V 23 A 2.5 2.5 0 0 1 24 20.5 Z"
+        ).toNodes().toPath()
+    }
+
+    val badgeColors = listOf(
+        Color(0xFF3A3A3C),
+        Color(0xFF68686C),
+        Color(0xFF9E9EA4),
+        Color(0xFF68686C),
+        Color(0xFF3A3A3C),
+    )
+    val letterColors = listOf(
+        Color(0xFFD2D2D7),
+        Color(0xFFF2F2F7),
+        Color(0xFFFFFFFF),
+        Color(0xFFF2F2F7),
+        Color(0xFFD2D2D7),
+    )
+
+    val scaleModifier = if (animated) Modifier.graphicsLayer {
+        scaleX = breatheProgress
+        scaleY = breatheProgress
+    } else Modifier
+
+    Canvas(
         modifier = modifier
             .size(size)
-            .clip(RoundedCornerShape(2.5.dp)),
-    )
+            .then(scaleModifier),
+    ) {
+        val s = this.size.width / 64f
+        scale(s, pivot = Offset.Zero) {
+            val bgSweepX = -64f + sweepProgress * 128f
+            val bgBrush = Brush.linearGradient(
+                colorStops = arrayOf(
+                    0.00f to badgeColors[0],
+                    0.32f to badgeColors[1],
+                    0.50f to badgeColors[2],
+                    0.68f to badgeColors[3],
+                    1.00f to badgeColors[4],
+                ),
+                start = Offset(bgSweepX, 0f),
+                end = Offset(bgSweepX + 64f, 0f),
+            )
+
+            drawRoundRect(
+                brush = bgBrush,
+                topLeft = Offset(10f, 10f),
+                size = Size(44f, 44f),
+                cornerRadius = CornerRadius(9f, 9f),
+            )
+
+            val letterDelay = 0.105f // 0.4s / 3.8s
+            val letterSp = (sweepProgress - letterDelay).let { if (it < 0f) it + 1f else it }
+            val letterSweepX = -64f + letterSp * 128f
+            val letterBrush = Brush.linearGradient(
+                colorStops = arrayOf(
+                    0.00f to letterColors[0],
+                    0.35f to letterColors[1],
+                    0.50f to letterColors[2],
+                    0.65f to letterColors[3],
+                    1.00f to letterColors[4],
+                ),
+                start = Offset(letterSweepX, 0f),
+                end = Offset(letterSweepX + 64f, 0f),
+            )
+
+            drawPath(letterEPath, brush = letterBrush)
+        }
+    }
 }
 
 /**

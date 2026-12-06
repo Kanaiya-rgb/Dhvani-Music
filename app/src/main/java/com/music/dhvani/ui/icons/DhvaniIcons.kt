@@ -204,36 +204,121 @@ object DhvaniIcons {
         }.build()
     }
 
-    val Repeat: ImageVector by lazy { repeatLoop("dhvani_repeat") }
-
-    /**
-     * Two straight runs joined by semicircles, with the arrow heads lying flat
-     * at the ends of the straights. Putting them on the curves instead — as a
-     * first pass did — makes the glyph read as a refresh/sync symbol.
-     */
-    private fun repeatLoop(name: String): ImageVector =
+    val Repeat: ImageVector by lazy {
         ImageVector.Builder(
-            name = name,
+            name = "dhvani_repeat",
             defaultWidth = 24.dp, defaultHeight = 24.dp,
-            viewportWidth = 24f, viewportHeight = 24f,
+            viewportWidth = 64f, viewportHeight = 64f,
         ).apply {
             path(
-                stroke = stroke,
-                strokeLineWidth = STROKE,
+                stroke = SolidColor(Color.White),
+                strokeLineWidth = 4.4f,
                 strokeLineCap = StrokeCap.Round,
                 strokeLineJoin = StrokeJoin.Round,
             ) {
-                moveTo(8.6f, 7.6f)
-                lineTo(15.4f, 7.6f)
-                arcToRelative(4.4f, 4.4f, 0f, isMoreThanHalf = false, isPositiveArc = true, 0f, 8.8f)
-                lineTo(8.6f, 16.4f)
-                arcToRelative(4.4f, 4.4f, 0f, isMoreThanHalf = false, isPositiveArc = true, 0f, -8.8f)
+                moveTo(15f, 31f)
+                verticalLineTo(25f)
+                arcTo(5.5f, 5.5f, 0f, isMoreThanHalf = false, isPositiveArc = true, 20.5f, 19.5f)
+                horizontalLineTo(41f)
+            }
+            path(
+                fill = SolidColor(Color.White),
+                stroke = SolidColor(Color.White),
+                strokeLineWidth = 1.5f,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(40f, 12.2f)
+                lineTo(49.5f, 19.5f)
+                lineTo(40f, 26.8f)
                 close()
-                // Direction of travel: right along the top, left along the bottom.
-                moveTo(13.5f, 5.7f); lineTo(15.4f, 7.6f); lineTo(13.5f, 9.5f)
-                moveTo(10.5f, 14.5f); lineTo(8.6f, 16.4f); lineTo(10.5f, 18.3f)
+            }
+            path(
+                stroke = SolidColor(Color.White),
+                strokeLineWidth = 4.4f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(49f, 33f)
+                verticalLineTo(39f)
+                arcTo(5.5f, 5.5f, 0f, isMoreThanHalf = false, isPositiveArc = true, 43.5f, 44.5f)
+                horizontalLineTo(23f)
+            }
+            path(
+                fill = SolidColor(Color.White),
+                stroke = SolidColor(Color.White),
+                strokeLineWidth = 1.5f,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(24f, 37.2f)
+                lineTo(14.5f, 44.5f)
+                lineTo(24f, 51.8f)
+                close()
             }
         }.build()
+    }
+
+    val RepeatOne: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "dhvani_repeat_one",
+            defaultWidth = 24.dp, defaultHeight = 24.dp,
+            viewportWidth = 64f, viewportHeight = 64f,
+        ).apply {
+            path(
+                stroke = SolidColor(Color.White),
+                strokeLineWidth = 4.4f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(14f, 31f)
+                verticalLineTo(25f)
+                arcTo(5.5f, 5.5f, 0f, isMoreThanHalf = false, isPositiveArc = true, 19.5f, 19.5f)
+                horizontalLineTo(36f)
+            }
+            path(
+                fill = SolidColor(Color.White),
+                stroke = SolidColor(Color.White),
+                strokeLineWidth = 1.5f,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(35f, 12.2f)
+                lineTo(44.5f, 19.5f)
+                lineTo(35f, 26.8f)
+                close()
+            }
+            path(
+                stroke = SolidColor(Color.White),
+                strokeLineWidth = 3.6f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(48f, 16.5f)
+                lineTo(51.2f, 14f)
+                verticalLineTo(24.5f)
+            }
+            path(
+                stroke = SolidColor(Color.White),
+                strokeLineWidth = 4.4f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(49f, 33f)
+                verticalLineTo(39f)
+                arcTo(5.5f, 5.5f, 0f, isMoreThanHalf = false, isPositiveArc = true, 43.5f, 44.5f)
+                horizontalLineTo(23f)
+            }
+            path(
+                fill = SolidColor(Color.White),
+                stroke = SolidColor(Color.White),
+                strokeLineWidth = 1.5f,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(24f, 37.2f)
+                lineTo(14.5f, 44.5f)
+                lineTo(24f, 51.8f)
+                close()
+            }
+        }.build()
+    }
 
     /** AutoPlay's lemniscate. */
     val Infinity: ImageVector by lazy {
@@ -258,6 +343,176 @@ object DhvaniIcons {
             }
         }.build()
     }
+
+    /** Apple Music AutoMix (exact SVG matching user specification, glyph-only with no background box). */
+    val AutoMix: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "dhvani_automix",
+            defaultWidth = 64.dp, defaultHeight = 64.dp,
+            viewportWidth = 64f, viewportHeight = 64f,
+        ).apply {
+            // Left ring: cx=25, cy=32, r=11.5, stroke=#B8B8BB, stroke-width=5.5
+            path(
+                stroke = SolidColor(Color(0xFFB8B8BB)),
+                strokeLineWidth = 5.5f,
+            ) {
+                moveTo(25f, 20.5f)
+                arcToRelative(11.5f, 11.5f, 0f, true, true, 0f, 23f)
+                arcToRelative(11.5f, 11.5f, 0f, true, true, 0f, -23f)
+                close()
+            }
+            // Right circle: cx=39, cy=32, r=11.5, fill=#FFFFFF with center hole cx=39, cy=32, r=3.5 (transparent via EvenOdd)
+            path(
+                fill = SolidColor(Color.White),
+                pathFillType = androidx.compose.ui.graphics.PathFillType.EvenOdd,
+            ) {
+                // Outer circle r=11.5
+                moveTo(39f, 20.5f)
+                arcToRelative(11.5f, 11.5f, 0f, true, true, 0f, 23f)
+                arcToRelative(11.5f, 11.5f, 0f, true, true, 0f, -23f)
+                close()
+                // Inner hole r=3.5
+                moveTo(39f, 28.5f)
+                arcToRelative(3.5f, 3.5f, 0f, true, true, 0f, 7f)
+                arcToRelative(3.5f, 3.5f, 0f, true, true, 0f, -7f)
+                close()
+            }
+        }.build()
+    }
+
+    /** Apple Music Crossfade (exact SVG matching user specification, glyph-only with no background box). */
+    val Crossfade: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "dhvani_crossfade",
+            defaultWidth = 64.dp, defaultHeight = 64.dp,
+            viewportWidth = 64f, viewportHeight = 64f,
+        ).apply {
+            // Path 1: M 16 23 C 32 23, 32 41, 48 41, stroke=#9D9DA0, stroke-width=4.5, stroke-linecap=round
+            path(
+                stroke = SolidColor(Color(0xFF9D9DA0)),
+                strokeLineWidth = 4.5f,
+                strokeLineCap = StrokeCap.Round,
+            ) {
+                moveTo(16f, 23f)
+                curveTo(32f, 23f, 32f, 41f, 48f, 41f)
+            }
+            // Path 2: M 16 41 C 32 41, 32 23, 48 23, stroke=#FFFFFF, stroke-width=4.5, stroke-linecap=round
+            path(
+                stroke = SolidColor(Color.White),
+                strokeLineWidth = 4.5f,
+                strokeLineCap = StrokeCap.Round,
+            ) {
+                moveTo(16f, 41f)
+                curveTo(32f, 41f, 32f, 23f, 48f, 23f)
+            }
+        }.build()
+    }
+
+    /** Compact list with bullets for Queue (Apple Music Up Next style). */
+    val Queue: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "dhvani_queue",
+            defaultWidth = 24.dp, defaultHeight = 24.dp,
+            viewportWidth = 24f, viewportHeight = 24f,
+        ).apply {
+            path(stroke = stroke, strokeLineWidth = 2f, strokeLineCap = StrokeCap.Round) {
+                for (y in listOf(6f, 12f, 18f)) {
+                    moveTo(8f, y)
+                    lineTo(21f, y)
+                }
+            }
+            path(fill = stroke) {
+                for (y in listOf(6f, 12f, 18f)) {
+                    moveTo(4.35f, y)
+                    arcToRelative(1.25f, 1.25f, 0f, true, true, -2.5f, 0f)
+                    arcToRelative(1.25f, 1.25f, 0f, true, true, 2.5f, 0f)
+                    close()
+                }
+            }
+        }.build()
+    }
+
+    private const val AIRPLAY_RING_STROKE = 0.6f
+    private const val AIRPLAY_TRIANGLE_STROKE = 1.6f
+    private const val AIRPLAY_INSET = AIRPLAY_TRIANGLE_STROKE / 2f
+    private const val AIRPLAY_WIDTH = 25.9668f + AIRPLAY_INSET * 2f
+    private const val AIRPLAY_HEIGHT = 25.6348f + AIRPLAY_INSET * 2f
+
+    /** Apple Music AirPlay audio destination glyph (1:1 BitChord). */
+    val AirPlay: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "dhvani_airplay",
+            defaultWidth = 24.dp,
+            defaultHeight = (24f * AIRPLAY_HEIGHT / AIRPLAY_WIDTH).dp,
+            viewportWidth = AIRPLAY_WIDTH,
+            viewportHeight = AIRPLAY_HEIGHT,
+        ).apply {
+            group(translationX = AIRPLAY_INSET, translationY = AIRPLAY_INSET) {
+                listOf(
+                    "M0 12.8125C0 16.5137 1.5918 19.8535 4.12109 22.1777C4.25781 22.3145 4.41406 22.3047 4.53125 22.168L5.04883 21.6016C5.16602 21.4453 5.15625 21.3086 5.01953 21.1816C2.77344 19.0918 1.33789 16.1035 1.33789 12.8125C1.33789 6.55273 6.52344 1.35742 12.8027 1.35742C19.0918 1.35742 24.2676 6.55273 24.2676 12.8125C24.2676 16.1133 22.8223 19.1113 20.5664 21.1914C20.4297 21.3281 20.4199 21.4648 20.5371 21.6113L21.0547 22.1875C21.1719 22.3242 21.3281 22.334 21.4551 22.1973C24.0039 19.873 25.6055 16.5234 25.6055 12.8125C25.6055 5.79102 19.873 0 12.8027 0C5.74219 0 0 5.79102 0 12.8125Z",
+                    "M3.67188 12.8125C3.67188 15.4199 4.77539 17.7637 6.5625 19.4238C6.69922 19.5605 6.85547 19.541 6.97266 19.4043L7.48047 18.8574C7.61719 18.7207 7.59766 18.5645 7.4707 18.418C5.9668 17.0215 5.01953 15.0195 5.01953 12.8125C5.01953 8.55469 8.53516 5.0293 12.8027 5.0293C17.0801 5.0293 20.5859 8.55469 20.5859 12.8125C20.5859 15.0293 19.6387 17.041 18.125 18.4277C17.998 18.5742 17.9785 18.7305 18.1055 18.8672L18.623 19.4336C18.7402 19.5703 18.8965 19.5801 19.0332 19.4434C20.8203 17.7832 21.9434 15.4297 21.9434 12.8125C21.9434 7.80273 17.8418 3.67188 12.8027 3.67188C7.76367 3.67188 3.67188 7.80273 3.67188 12.8125Z",
+                    "M7.33398 12.8125C7.33398 14.3164 7.97852 15.6836 8.99414 16.6406C9.12109 16.7773 9.27734 16.7773 9.4043 16.6309L9.92188 16.0938C10.0586 15.9473 10.0488 15.8008 9.93164 15.6543C9.16992 14.9512 8.69141 13.9258 8.69141 12.8125C8.69141 10.5664 10.5566 8.69141 12.8027 8.69141C15.0488 8.69141 16.9238 10.5664 16.9238 12.8125C16.9238 13.9355 16.4355 14.9707 15.6543 15.6738C15.5371 15.8203 15.5273 15.9668 15.6641 16.1133L16.1914 16.6602C16.3184 16.7969 16.4648 16.7969 16.5918 16.6602C17.627 15.7031 18.2715 14.3262 18.2715 12.8125C18.2715 9.81445 15.8203 7.34375 12.8027 7.34375C9.79492 7.34375 7.33398 9.81445 7.33398 12.8125Z",
+                ).forEach { data ->
+                    addPath(
+                        pathData = PathParser().parsePathString(data).toNodes(),
+                        fill = stroke,
+                        stroke = stroke,
+                        strokeLineWidth = AIRPLAY_RING_STROKE,
+                        strokeLineJoin = StrokeJoin.Round,
+                    )
+                }
+                addPath(
+                    pathData = PathParser().parsePathString(
+                        "M5.07812 25.2148L20.4883 25.2148C21.0059 25.2148 21.2012 24.668 20.8789 24.2969L13.2715 15.6934C13.0176 15.4004 12.5586 15.4004 12.3047 15.6934L4.69727 24.2969C4.36523 24.6777 4.57031 25.2148 5.07812 25.2148Z",
+                    ).toNodes(),
+                    fill = stroke,
+                    stroke = stroke,
+                    strokeLineWidth = AIRPLAY_TRIANGLE_STROKE,
+                    strokeLineJoin = StrokeJoin.Round,
+                )
+            }
+        }.build()
+    }
+
+    /** Lyrics quote speech bubble (1:1 BitChord / Apple Music). */
+    val LyricsQuote: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "dhvani_lyrics_quote", defaultWidth = 24.dp, defaultHeight = 24.dp,
+            viewportWidth = 24f, viewportHeight = 24f,
+        ).apply {
+            path(
+                stroke = stroke, strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(6f, 3.5f)
+                lineTo(18f, 3.5f)
+                quadTo(21f, 3.5f, 21f, 6.5f)
+                lineTo(21f, 15f)
+                quadTo(21f, 18f, 18f, 18f)
+                lineTo(10f, 18f)
+                lineTo(6f, 21f)
+                lineTo(6f, 18f)
+                quadTo(3f, 18f, 3f, 15f)
+                lineTo(3f, 6.5f)
+                quadTo(3f, 3.5f, 6f, 3.5f)
+                close()
+            }
+            path(fill = stroke) {
+                for (x in listOf(7.6f, 12.8f)) {
+                    moveTo(x, 8f)
+                    lineTo(x + 3f, 8f)
+                    lineTo(x + 3f, 11.1f)
+                    quadTo(x + 3f, 13.2f, x + 0.5f, 13.7f)
+                    lineTo(x + 0.5f, 12.3f)
+                    quadTo(x + 1.7f, 12f, x + 1.7f, 11f)
+                    lineTo(x, 11f)
+                    close()
+                }
+            }
+        }.build()
+    }
+
+    val Lyrics: ImageVector get() = LyricsQuote
 
     /** Beamed pair of notes, for instrumental stretches in the lyrics. */
     val MusicNote: ImageVector by lazy {
@@ -290,45 +545,7 @@ object DhvaniIcons {
         }.build()
     }
 
-    /** Apple Music Style Speech Bubble with stylized double quotation marks for Lyrics. */
-    val Lyrics: ImageVector by lazy {
-        ImageVector.Builder(
-            name = "dhvani_lyrics_quote",
-            defaultWidth = 24.dp, defaultHeight = 24.dp,
-            viewportWidth = 24f, viewportHeight = 24f,
-        ).apply {
-            path(
-                stroke = stroke,
-                strokeLineWidth = STROKE,
-                strokeLineCap = StrokeCap.Round,
-                strokeLineJoin = StrokeJoin.Round,
-            ) {
-                // Speech bubble outline
-                moveTo(6.5f, 4.5f)
-                lineTo(17.5f, 4.5f)
-                arcToRelative(3f, 3f, 0f, isMoreThanHalf = false, isPositiveArc = true, 3f, 3f)
-                lineTo(20.5f, 13.5f)
-                arcToRelative(3f, 3f, 0f, isMoreThanHalf = false, isPositiveArc = true, -3f, 3f)
-                lineTo(10.8f, 16.5f)
-                lineTo(6.6f, 19.8f)
-                lineTo(6.6f, 16.5f)
-                arcToRelative(3f, 3f, 0f, isMoreThanHalf = false, isPositiveArc = true, -3.1f, -3f)
-                lineTo(3.5f, 7.5f)
-                arcToRelative(3f, 3f, 0f, isMoreThanHalf = false, isPositiveArc = true, 3f, -3f)
-                close()
 
-                // Left quotation mark “
-                moveTo(9.2f, 8.8f)
-                arcToRelative(1.4f, 1.4f, 0f, isMoreThanHalf = true, isPositiveArc = true, 0f, 2.6f)
-                lineTo(8.2f, 12.8f)
-
-                // Right quotation mark ”
-                moveTo(14.8f, 8.8f)
-                arcToRelative(1.4f, 1.4f, 0f, isMoreThanHalf = true, isPositiveArc = true, 0f, 2.6f)
-                lineTo(13.8f, 12.8f)
-            }
-        }.build()
-    }
 
     /** Plain chevron — a disclosure hint, not a directional arrow. */
     val ChevronRight: ImageVector by lazy {
@@ -1170,15 +1387,22 @@ object DhvaniIcons {
     val QualityLossless: ImageVector by lazy {
         ImageVector.Builder(
             name = "dhvani_quality_lossless",
-            defaultWidth = 20.dp, defaultHeight = 12.dp,
-            viewportWidth = 15f, viewportHeight = 9f,
+            defaultWidth = 12.dp, defaultHeight = 10.5.dp,
+            viewportWidth = 68f, viewportHeight = 60f,
         ).apply {
-            addPath(
-                pathData = PathParser().parsePathString(
-                    "M8.184,0.35C9.944,0.35 10.703,3.296 11.338,5.238C11.673,3.842 11.497,3.542 11.857,3.542C11.99,3.542 12.126,3.633 12.126,3.798C12.126,3.809 12.123,3.839 12.117,3.883L12.091,4.058C12.02,4.522 11.845,5.494 11.654,6.144C13.198,10.191 14.345,4.861 14.474,3.772C14.493,3.615 14.612,3.542 14.731,3.542C14.891,3.542 15.022,3.662 14.997,3.843C14.72,5.605 14.295,8.35 12.547,8.35C11.582,8.35 11.04,7.595 10.611,6.73C9.54,4.626 9.047,1.093 7.997,1.093C7.66,1.093 7.411,1.444 7.394,1.444C7.362,1.444 7.337,1.301 7.023,0.909C7.322,0.567 7.734,0.35 8.184,0.35ZM2.458,0.354C5.211,0.354 5.456,7.618 7.014,7.618C7.197,7.618 7.394,7.507 7.61,7.256C7.729,7.458 7.851,7.638 7.978,7.796C7.667,8.151 7.28,8.35 6.795,8.35C5.054,8.349 4.306,5.434 3.663,3.466C3.511,4.097 3.432,4.669 3.402,4.925C3.382,5.088 3.263,5.163 3.143,5.163C3.009,5.163 2.874,5.071 2.874,4.908L2.874,4.908L2.877,4.87C2.966,4.223 3.146,3.243 3.347,2.56C3.079,1.858 2.745,1.091 2.252,1.091C1.257,1.091 0.687,3.591 0.527,4.925C0.508,5.088 0.388,5.163 0.268,5.163C0.135,5.163 0,5.071 0,4.908C0,4.896 0.001,4.883 0.002,4.87C0.283,2.836 0.808,0.354 2.458,0.354ZM5.315,0.35C5.809,0.35 6.339,0.608 6.797,1.211C6.822,1.241 7.078,1.639 7.159,1.777C8.277,3.802 8.818,7.627 9.881,7.627C10.065,7.627 10.264,7.513 10.484,7.256C10.604,7.458 10.726,7.638 10.852,7.796C10.542,8.15 10.155,8.35 9.67,8.35C6.933,8.349 6.636,1.09 5.128,1.09C4.788,1.09 4.536,1.444 4.519,1.444C4.487,1.444 4.462,1.301 4.148,0.909C4.455,0.558 4.87,0.35 5.315,0.35Z"
-                ).toNodes(),
-                fill = stroke,
-            )
+            group(
+                translationX = -17f,
+                translationY = -10.5f,
+            ) {
+                addPath(
+                    pathData = PathParser().parsePathString(
+                        "M 17.1 42 C 22.1 10.5, 39.2 10.5, 44.8 39.2 C 49.5 64.5, 60.2 65.5, 65.1 38 L 66.9 38 C 61.8 70.5, 44.8 70.5, 39.2 40.8 C 34.5 15.5, 23.8 14.5, 18.9 42 Z " +
+                        "M 26.1 42 C 31.1 10.5, 48.2 10.5, 53.8 39.2 C 58.5 64.5, 69.2 65.5, 74.1 38 L 75.9 38 C 70.8 70.5, 53.8 70.5, 48.2 40.8 C 43.5 15.5, 32.8 14.5, 27.9 42 Z " +
+                        "M 35.1 42 C 40.1 10.5, 57.2 10.5, 62.8 39.2 C 67.5 64.5, 78.2 65.5, 83.1 38 L 84.9 38 C 79.8 70.5, 62.8 70.5, 57.2 40.8 C 52.5 15.5, 41.8 14.5, 36.9 42 Z"
+                    ).toNodes(),
+                    fill = SolidColor(Color.White),
+                )
+            }
         }.build()
     }
 

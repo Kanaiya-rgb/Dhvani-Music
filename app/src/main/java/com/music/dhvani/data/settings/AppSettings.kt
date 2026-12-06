@@ -37,10 +37,10 @@ enum class AudioQuality(
     val detail: String,
     val hourly: String,
 ) {
-    LOW(64, "Low", "~64 kbps · smallest download", "29 MB/hr"),
+    LOW(128, "Low", "Standard · ~64–128 kbps · data saver", "29 MB/hr"),
     MEDIUM(128, "Medium", "~128 kbps · balanced", "58 MB/hr"),
-    HIGH(256, "High", "Best standard · ~171-256 kbps", "77 MB/hr"),
-    LOSSLESS(Int.MAX_VALUE, "Lossless", "Hi-Res / FLAC · bit-exact if source has it", "~350 MB/hr"),
+    HIGH(320, "High", "High · up to 320 kbps", "77 MB/hr"),
+    LOSSLESS(Int.MAX_VALUE, "Lossless", "Hi-Res / FLAC · bit-exact if available", "~350 MB/hr"),
 }
 
 enum class OutputPcmMode(val label: String) {
@@ -207,6 +207,19 @@ enum class SliderStyle(val label: String) {
     RETRO_LED("Retro Dot Matrix"),
     VINYL_GROOVE("Vinyl Groove"),
     CYBER_BEAM("Cyber Beam"),
+}
+
+enum class PlayerTheme(val label: String) {
+    DEFAULT("Default"),
+    LEGACY("Legacy"),
+    SIMPLE("Simple");
+
+    val description: String
+        get() = when (this) {
+            DEFAULT -> "The cover's own colours carry on below it"
+            LEGACY -> "Brings back the drifting colour blobs behind the player from v1.5"
+            SIMPLE -> "A soft blur of the cover behind the whole player"
+        }
 }
 
 enum class PlayerBackgroundStyle(val label: String) {
@@ -383,8 +396,8 @@ object AppSettings {
      * that Wi-Fi can stay on Lossless while mobile data can be capped. Both default
      * to Lossless as requested by the user.
      */
-    val audioQualityWifi = MutableStateFlow(AudioQuality.LOSSLESS)
-    val audioQualityCellular = MutableStateFlow(AudioQuality.LOSSLESS)
+    val audioQualityWifi = MutableStateFlow(AudioQuality.HIGH)
+    val audioQualityCellular = MutableStateFlow(AudioQuality.HIGH)
 
     val equalizerEnabled = MutableStateFlow(false)
     val equalizerMode = MutableStateFlow(EqualizerMode.DYNAMIC)
@@ -448,11 +461,15 @@ object AppSettings {
     val autoDownloadOnPlay = MutableStateFlow(false)
 
     /** Automatically download tracks when marked as favorite/liked. */
-    val autoDownloadLiked = MutableStateFlow(true)
+    val autoDownloadLiked = MutableStateFlow(false)
 
     /** Whether user has been prompted about the Auto-Download feature notice. */
     val hasPromptedAutoDownloadNotice = MutableStateFlow(false)
     private const val KEY_HAS_PROMPTED_AUTO_DOWNLOAD_NOTICE = "has_prompted_auto_download_notice_v232"
+
+    /** Whether user has been prompted about the AutoMix AI feature announcement. */
+    val hasPromptedAutomixNotice = MutableStateFlow(false)
+    private const val KEY_HAS_PROMPTED_AUTOMIX_NOTICE = "has_prompted_automix_notice_v303"
 
     /** Whether the active network charges for data. `null` while offline. */
     val meteredConnection = MutableStateFlow<Boolean?>(null)
@@ -465,6 +482,15 @@ object AppSettings {
     // module for a worse file than it was holding. See
     // [SourceResolver.requestForNow][com.music.dhvani.data.sources.SourceResolver.requestForNow],
     // which now reads [effectiveAudioQuality] and nothing else.
+
+    enum class TransitionStyle {
+        AUTOMIX,
+        CROSSFADE;
+    }
+
+    val songTransitionsEnabled = MutableStateFlow(true)
+    val transitionStyle = MutableStateFlow(TransitionStyle.AUTOMIX)
+    val savedCrossfadeSeconds = MutableStateFlow(4)
 
     val crossfadeSeconds = MutableStateFlow(4)
     val gaplessPlayback = MutableStateFlow(true)
@@ -482,6 +508,7 @@ object AppSettings {
      */
     val smartFadeEnabled = MutableStateFlow(false)
     val automixPerformanceMode = MutableStateFlow(AutomixPerformanceMode.BALANCED)
+    val automixCrossfadeArtwork = MutableStateFlow(true)
     val skipSilence = MutableStateFlow(false)
     val outputPcmMode = MutableStateFlow(OutputPcmMode.PCM_16)
     val preferUsbDac = MutableStateFlow(false)
@@ -536,6 +563,7 @@ object AppSettings {
     val densityScale = MutableStateFlow(1.0f)
     val sliderStyle = MutableStateFlow(SliderStyle.DEFAULT)
     val squigglySlider = MutableStateFlow(false)
+    val playerTheme = MutableStateFlow(PlayerTheme.DEFAULT)
     val playerBackgroundStyle = MutableStateFlow(PlayerBackgroundStyle.DEFAULT)
     val miniPlayerBackgroundStyle = MutableStateFlow(MiniPlayerBackgroundStyle.DEFAULT)
     val playerButtonsStyle = MutableStateFlow(PlayerButtonsStyle.DEFAULT)
@@ -564,8 +592,6 @@ object AppSettings {
     val systemDynamicIslandEnabled = MutableStateFlow(false)
     val translationLanguage = MutableStateFlow("")
     val lyricsTranslationLanguage = translationLanguage
-    val paxSenixApiKey = MutableStateFlow("")
-    val musixmatchUserToken = MutableStateFlow("")
     val showRecognizeButton = MutableStateFlow(true)
     val showPlayRandomButton = MutableStateFlow(true)
     val showLikedPlaylist = MutableStateFlow(true)
@@ -603,6 +629,9 @@ object AppSettings {
     /** Automatically resume playback when Bluetooth headphones or devices connect. */
     val resumeOnBluetooth = MutableStateFlow(false)
 
+    /** Continue playing on phone speaker when Bluetooth disconnects instead of pausing. */
+    val continueOnBluetoothDisconnect = MutableStateFlow(false)
+
     /** Once a song has been suggested or played this session, AutoPlay won't offer it again. */
     val dontRepeatSuggestions = MutableStateFlow(false)
 
@@ -616,6 +645,8 @@ object AppSettings {
      * which checks this before ever running the swap.
      */
     val convertVideoToAudio = MutableStateFlow(true)
+    /** Open full player screen immediately when tapping a song in list/search. When false, starts playback and shows Mini Player. */
+    val openPlayerOnSongSelect = MutableStateFlow(false)
     /** Drops haze blur (status bar, mini player, bottom fade, lyrics focus) for a solid-fill look. */
     val reduceDynamicBlur = MutableStateFlow(false)
     /** Frosted glass blur behind the top app bar / header. Decoupled from bottom Liquid Glass. */
@@ -872,6 +903,32 @@ object AppSettings {
     val smartMixInProgress = MutableStateFlow(false)
 
     /**
+     * Automix's detailed line for stats for nerds: each song's analysis while
+     * it waits, then the planned mix. Published by the crossfade controller;
+     * null while Automix is off.
+     */
+    val automixDetail = MutableStateFlow<String?>(null)
+
+    /** The Automix blend in flight — its progress and the beat it runs on. */
+    val smartMixBlend = MutableStateFlow<MixBlend?>(null)
+
+    /** The Automix blend in flight laid out for the mix popup, or null between blends. */
+    val smartMixView = MutableStateFlow<MixTransitionView?>(null)
+
+    /** How far through [smartMixView]'s blend playback is, 0..1. Read it in draw. */
+    val smartMixProgress = MutableStateFlow(0f)
+
+    /** The next Automix transition laid out for the mix popup. */
+    val smartMixPreview = MutableStateFlow<MixTransitionView?>(null)
+
+    /** The mix popup is up. Written by the player; tells the crossfade controller someone is looking. */
+    val mixViewOpen = MutableStateFlow(false)
+
+    fun setMixViewOpen(open: Boolean) {
+        mixViewOpen.value = open
+    }
+
+    /**
      * How much of the *upcoming* transition has been analysed, for stats for
      * nerds. Published by the crossfade controller, which is the only thing
      * that knows which two tracks the next transition is between.
@@ -888,13 +945,31 @@ object AppSettings {
      */
     val smartTransitionWindow = MutableStateFlow<TransitionWindow?>(null)
 
+    /** Whether the current audio output device supports Dolby / Spatial / Wired / Bluetooth Hi-Res. */
+    val isOutputHiResCapable = MutableStateFlow(true)
+
+    /** When true, Lossless automatically steps down to High on non-Dolby/non-Hi-Res outputs. */
+    val autoLosslessByOutput = MutableStateFlow(true)
+
+    fun setAutoLosslessByOutput(enabled: Boolean) {
+        autoLosslessByOutput.value = enabled
+        prefs?.edit()?.putBoolean("auto_lossless_by_output", enabled)?.apply()
+    }
+
     /** The ceiling that applies to a stream started right now. */
     val effectiveAudioQuality: AudioQuality
-        get() = when {
-            isWifiConnected.value == true -> audioQualityWifi.value
-            isCellularConnected.value == true -> audioQualityCellular.value
-            meteredConnection.value == false -> audioQualityWifi.value
-            else -> audioQualityCellular.value
+        get() {
+            val raw = when {
+                isWifiConnected.value == true -> audioQualityWifi.value
+                isCellularConnected.value == true -> audioQualityCellular.value
+                meteredConnection.value == false -> audioQualityWifi.value
+                else -> audioQualityCellular.value
+            }
+            return if (raw == AudioQuality.LOSSLESS && autoLosslessByOutput.value && !isOutputHiResCapable.value) {
+                AudioQuality.HIGH
+            } else {
+                raw
+            }
         }
 
     /**
@@ -1052,6 +1127,7 @@ object AppSettings {
         migrateSingleQuality()
         audioQualityWifi.value = readQuality(KEY_QUALITY_WIFI)
         audioQualityCellular.value = readQuality(KEY_QUALITY_CELLULAR)
+        autoLosslessByOutput.value = prefs.getBoolean("auto_lossless_by_output", true)
         migrateDownloadQuality()
         downloadQuality.value = readDownloadQuality()
         val savedNetwork = prefs.getString(KEY_DOWNLOAD_NETWORK, null)
@@ -1066,13 +1142,22 @@ object AppSettings {
         wifiOnlyDownloads.value = (networkMode == DownloadNetwork.WIFI_ONLY)
         alwaysAskDownloadOptions.value = prefs.getBoolean(KEY_ALWAYS_ASK_DOWNLOAD_OPTIONS, false)
         autoDownloadOnPlay.value = prefs.getBoolean(KEY_AUTO_DOWNLOAD_ON_PLAY, false)
-        autoDownloadLiked.value = prefs.getBoolean(KEY_AUTO_DOWNLOAD_LIKED, true)
+        autoDownloadLiked.value = prefs.getBoolean(KEY_AUTO_DOWNLOAD_LIKED, false)
         hasPromptedAutoDownloadNotice.value = prefs.getBoolean(KEY_HAS_PROMPTED_AUTO_DOWNLOAD_NOTICE, false)
+        hasPromptedAutomixNotice.value = prefs.getBoolean(KEY_HAS_PROMPTED_AUTOMIX_NOTICE, false)
+        songTransitionsEnabled.value = prefs.getBoolean(KEY_SONG_TRANSITIONS_ENABLED, true)
+        transitionStyle.value = TransitionStyle.entries.firstOrNull {
+            it.name == prefs.getString(KEY_TRANSITION_STYLE, TransitionStyle.AUTOMIX.name)
+        } ?: TransitionStyle.AUTOMIX
+        savedCrossfadeSeconds.value = prefs.getInt(KEY_SAVED_CROSSFADE_SECONDS, 4).coerceIn(1, 12)
         crossfadeSeconds.value = prefs.getInt(KEY_CROSSFADE, 4)
         smartFadeEnabled.value = prefs.getBoolean(KEY_SMART_FADE, false)
+        syncTransitionState()
+        automixCrossfadeArtwork.value = prefs.getBoolean(KEY_AUTOMIX_CROSSFADE_ARTWORK, true)
         automixPerformanceMode.value = AutomixPerformanceMode.fromName(
             prefs.getString(KEY_AUTOMIX_PERFORMANCE, AutomixPerformanceMode.BALANCED.name)
         )
+        appContext?.let { com.music.dhvani.playback.smart.AutomixModels.init(it) }
         skipSilence.value = prefs.getBoolean(KEY_SKIP_SILENCE, false)
         outputPcmMode.value = runCatching {
             OutputPcmMode.valueOf(
@@ -1151,8 +1236,10 @@ object AppSettings {
         hideVolumeBar.value = prefs.getBoolean(KEY_HIDE_VOLUME_BAR, false)
         swipeToPlayNext.value = prefs.getBoolean(KEY_SWIPE_TO_PLAY_NEXT, false)
         resumeOnBluetooth.value = prefs.getBoolean(KEY_RESUME_ON_BLUETOOTH, false)
+        continueOnBluetoothDisconnect.value = prefs.getBoolean(KEY_CONTINUE_ON_BT_DISCONNECT, false)
         dontRepeatSuggestions.value = prefs.getBoolean(KEY_DONT_REPEAT_SUGGESTIONS, false)
         convertVideoToAudio.value = prefs.getBoolean(KEY_CONVERT_VIDEO_TO_AUDIO, true)
+        openPlayerOnSongSelect.value = prefs.getBoolean(KEY_OPEN_PLAYER_ON_SONG_SELECT, false)
         reduceDynamicBlur.value = prefs.getBoolean(KEY_REDUCE_BLUR, false)
         frostedHeaderBlur.value = prefs.getBoolean(KEY_FROSTED_HEADER_BLUR, false)
         val isLiquidGlass = prefs.getBoolean(KEY_LIQUID_GLASS, true)
@@ -1192,6 +1279,9 @@ object AppSettings {
             SliderStyle.valueOf(prefs.getString(KEY_SLIDER_STYLE, null) ?: "DEFAULT")
         }.getOrDefault(SliderStyle.DEFAULT)
         squigglySlider.value = prefs.getBoolean(KEY_SQUIGGLY_SLIDER, false)
+        playerTheme.value = runCatching {
+            PlayerTheme.valueOf(prefs.getString(KEY_PLAYER_THEME, null) ?: "DEFAULT")
+        }.getOrDefault(PlayerTheme.DEFAULT)
         playerBackgroundStyle.value = runCatching {
             PlayerBackgroundStyle.valueOf(prefs.getString(KEY_PLAYER_BACKGROUND_STYLE, null) ?: "DEFAULT")
         }.getOrDefault(PlayerBackgroundStyle.DEFAULT)
@@ -1263,10 +1353,6 @@ object AppSettings {
         lyricsSourceOrder.value = readLyricsSourceOrder()
         prioritizeSyllableSync.value = prefs.getBoolean(KEY_PRIORITIZE_SYLLABLE_SYNC, false)
         translationLanguage.value = prefs.getString(KEY_TRANSLATION_LANGUAGE, "").orEmpty()
-        paxSenixApiKey.value = prefs.getString(KEY_PAXSENIX_API_KEY, "").orEmpty()
-        com.music.dhvani.data.lyrics.PaxSenix.setApiKey(paxSenixApiKey.value)
-        musixmatchUserToken.value = prefs.getString(KEY_MUSIXMATCH_USER_TOKEN, "").orEmpty()
-        com.music.dhvani.data.lyrics.Musixmatch.setUserToken(musixmatchUserToken.value)
         audioCacheLimitBytes.value = prefs.getLong(KEY_CACHE_LIMIT, DEFAULT_CACHE_LIMIT_BYTES)
             .coerceIn(DEFAULT_CACHE_LIMIT_BYTES, MAX_CACHE_LIMIT_BYTES)
         lastfmEnabled.value = prefs.getBoolean(KEY_LASTFM_ENABLED, false)
@@ -1374,8 +1460,8 @@ object AppSettings {
     }
 
     private fun readQuality(key: String): AudioQuality {
-        val stored = prefs.getString(key, null) ?: return AudioQuality.LOSSLESS
-        return runCatching { AudioQuality.valueOf(stored) }.getOrDefault(AudioQuality.LOSSLESS)
+        val stored = prefs.getString(key, null) ?: return AudioQuality.HIGH
+        return runCatching { AudioQuality.valueOf(stored) }.getOrDefault(AudioQuality.HIGH)
     }
 
     /**
@@ -1510,6 +1596,11 @@ object AppSettings {
         prefs.edit().putBoolean(KEY_HAS_PROMPTED_AUTO_DOWNLOAD_NOTICE, value).apply()
     }
 
+    fun setPromptedAutomixNotice(value: Boolean) {
+        hasPromptedAutomixNotice.value = value
+        prefs.edit().putBoolean(KEY_HAS_PROMPTED_AUTOMIX_NOTICE, value).apply()
+    }
+
     fun disableAllAutoDownloads() {
         autoDownloadLiked.value = false
         autoDownloadOnPlay.value = false
@@ -1521,9 +1612,59 @@ object AppSettings {
             .apply()
     }
 
+    fun setSongTransitionsEnabled(enabled: Boolean) {
+        songTransitionsEnabled.value = enabled
+        prefs.edit().putBoolean(KEY_SONG_TRANSITIONS_ENABLED, enabled).apply()
+        syncTransitionState()
+    }
+
+    fun setTransitionStyle(style: TransitionStyle) {
+        transitionStyle.value = style
+        prefs.edit().putString(KEY_TRANSITION_STYLE, style.name).apply()
+        syncTransitionState()
+    }
+
     fun setCrossfadeSeconds(value: Int) {
-        crossfadeSeconds.value = value
-        prefs.edit().putInt(KEY_CROSSFADE, value).apply()
+        val sec = value.coerceIn(1, 12)
+        savedCrossfadeSeconds.value = sec
+        prefs.edit().putInt(KEY_SAVED_CROSSFADE_SECONDS, sec).apply()
+        if (songTransitionsEnabled.value && transitionStyle.value == TransitionStyle.CROSSFADE) {
+            crossfadeSeconds.value = sec
+            prefs.edit().putInt(KEY_CROSSFADE, sec).apply()
+        }
+    }
+
+    fun cycleTransitionMode() {
+        if (!songTransitionsEnabled.value) {
+            setSongTransitionsEnabled(true)
+            setTransitionStyle(TransitionStyle.AUTOMIX)
+        } else if (transitionStyle.value == TransitionStyle.AUTOMIX) {
+            setTransitionStyle(TransitionStyle.CROSSFADE)
+        } else {
+            setSongTransitionsEnabled(false)
+        }
+    }
+
+    private fun syncTransitionState() {
+        if (!songTransitionsEnabled.value) {
+            smartFadeEnabled.value = false
+            crossfadeSeconds.value = 0
+        } else {
+            when (transitionStyle.value) {
+                TransitionStyle.AUTOMIX -> {
+                    smartFadeEnabled.value = true
+                    crossfadeSeconds.value = savedCrossfadeSeconds.value.coerceAtLeast(1)
+                }
+                TransitionStyle.CROSSFADE -> {
+                    smartFadeEnabled.value = false
+                    crossfadeSeconds.value = savedCrossfadeSeconds.value.coerceAtLeast(1)
+                }
+            }
+        }
+        prefs.edit()
+            .putBoolean(KEY_SMART_FADE, smartFadeEnabled.value)
+            .putInt(KEY_CROSSFADE, crossfadeSeconds.value)
+            .apply()
     }
 
     fun setGaplessPlayback(value: Boolean) {
@@ -1535,13 +1676,22 @@ object AppSettings {
     }
 
     fun setSmartFadeEnabled(value: Boolean) {
-        smartFadeEnabled.value = value
-        prefs.edit().putBoolean(KEY_SMART_FADE, value).apply()
+        if (value) {
+            setSongTransitionsEnabled(true)
+            setTransitionStyle(TransitionStyle.AUTOMIX)
+        } else {
+            setSongTransitionsEnabled(false)
+        }
     }
 
     fun setAutomixPerformanceMode(value: AutomixPerformanceMode) {
         automixPerformanceMode.value = value
         prefs.edit().putString(KEY_AUTOMIX_PERFORMANCE, value.name).apply()
+    }
+
+    fun setAutomixCrossfadeArtwork(value: Boolean) {
+        automixCrossfadeArtwork.value = value
+        prefs.edit().putBoolean(KEY_AUTOMIX_CROSSFADE_ARTWORK, value).apply()
     }
 
     fun setSkipSilence(value: Boolean) {
@@ -1824,6 +1974,11 @@ object AppSettings {
         prefs.edit().putBoolean(KEY_RESUME_ON_BLUETOOTH, value).apply()
     }
 
+    fun setContinueOnBluetoothDisconnect(value: Boolean) {
+        continueOnBluetoothDisconnect.value = value
+        prefs.edit().putBoolean(KEY_CONTINUE_ON_BT_DISCONNECT, value).apply()
+    }
+
     fun setDontRepeatSuggestions(value: Boolean) {
         dontRepeatSuggestions.value = value
         prefs.edit().putBoolean(KEY_DONT_REPEAT_SUGGESTIONS, value).apply()
@@ -1832,6 +1987,10 @@ object AppSettings {
     fun setConvertVideoToAudio(value: Boolean) {
         convertVideoToAudio.value = value
         prefs.edit().putBoolean(KEY_CONVERT_VIDEO_TO_AUDIO, value).apply()
+    }
+    fun setOpenPlayerOnSongSelect(value: Boolean) {
+        openPlayerOnSongSelect.value = value
+        prefs.edit().putBoolean(KEY_OPEN_PLAYER_ON_SONG_SELECT, value).apply()
     }
     fun setReduceDynamicBlur(value: Boolean) {
         reduceDynamicBlur.value = value
@@ -1952,6 +2111,11 @@ object AppSettings {
     fun setSquigglySlider(value: Boolean) {
         squigglySlider.value = value
         prefs.edit().putBoolean(KEY_SQUIGGLY_SLIDER, value).apply()
+    }
+
+    fun setPlayerTheme(value: PlayerTheme) {
+        playerTheme.value = value
+        prefs.edit().putString(KEY_PLAYER_THEME, value.name).apply()
     }
 
     fun setPlayerBackgroundStyle(value: PlayerBackgroundStyle) {
@@ -2116,20 +2280,6 @@ object AppSettings {
     }
 
     fun setLyricsTranslationLanguage(lang: String) = setTranslationLanguage(lang)
-
-    fun setPaxSenixApiKey(value: String) {
-        val normalized = com.music.dhvani.data.lyrics.normalizePaxSenixApiKey(value)
-        paxSenixApiKey.value = normalized
-        prefs.edit().putString(KEY_PAXSENIX_API_KEY, normalized).apply()
-        com.music.dhvani.data.lyrics.PaxSenix.setApiKey(normalized)
-    }
-
-    fun setMusixmatchUserToken(value: String) {
-        val trimmed = value.trim()
-        musixmatchUserToken.value = trimmed
-        prefs.edit().putString(KEY_MUSIXMATCH_USER_TOKEN, trimmed).apply()
-        com.music.dhvani.data.lyrics.Musixmatch.setUserToken(trimmed)
-    }
 
     fun deduplicatePlaylists(list: List<CustomLocalPlaylist>): List<CustomLocalPlaylist> {
         fun isValidProfileAvatar(url: String?, songs: List<Song>): Boolean {
@@ -3151,9 +3301,13 @@ object AppSettings {
     private const val KEY_WIFI_ONLY_DOWNLOADS = "wifi_only_downloads"
     private const val KEY_ALWAYS_ASK_DOWNLOAD_OPTIONS = "always_ask_download_options"
     private const val KEY_LOSSLESS = "lossless_audio"
+    private const val KEY_SONG_TRANSITIONS_ENABLED = "song_transitions_enabled"
+    private const val KEY_TRANSITION_STYLE = "transition_style"
+    private const val KEY_SAVED_CROSSFADE_SECONDS = "saved_crossfade_seconds"
     private const val KEY_CROSSFADE = "crossfade_seconds"
     private const val KEY_SMART_FADE = "smart_fade_enabled"
     private const val KEY_AUTOMIX_PERFORMANCE = "automix_performance_mode"
+    private const val KEY_AUTOMIX_CROSSFADE_ARTWORK = "automix_crossfade_artwork"
     private const val KEY_GAPLESS_PLAYBACK = "gapless_playback"
     private const val KEY_SKIP_SILENCE = "skip_silence"
     private const val KEY_OUTPUT_PCM_MODE = "output_pcm_mode"
@@ -3191,8 +3345,10 @@ object AppSettings {
     private const val KEY_HIDE_VOLUME_BAR = "hide_volume_bar"
     private const val KEY_SWIPE_TO_PLAY_NEXT = "swipe_to_play_next"
     private const val KEY_RESUME_ON_BLUETOOTH = "resume_on_bluetooth"
+    private const val KEY_CONTINUE_ON_BT_DISCONNECT = "continue_on_bt_disconnect"
     private const val KEY_DONT_REPEAT_SUGGESTIONS = "dont_repeat_suggestions"
     private const val KEY_CONVERT_VIDEO_TO_AUDIO = "convert_video_to_audio"
+    private const val KEY_OPEN_PLAYER_ON_SONG_SELECT = "open_player_on_song_select"
     private const val KEY_REDUCE_BLUR = "reduce_dynamic_blur"
     private const val KEY_FROSTED_HEADER_BLUR = "frosted_header_blur"
     private const val KEY_LIQUID_GLASS = "liquid_glass"
@@ -3226,6 +3382,7 @@ object AppSettings {
     private const val KEY_DENSITY_SCALE = "density_scale_factor"
     private const val KEY_SLIDER_STYLE = "slider_style"
     private const val KEY_SQUIGGLY_SLIDER = "squiggly_slider"
+    private const val KEY_PLAYER_THEME = "player_theme"
     private const val KEY_PLAYER_BACKGROUND_STYLE = "player_background_style"
     private const val KEY_MINI_PLAYER_BACKGROUND_STYLE = "mini_player_background_style"
     private const val KEY_PLAYER_BUTTONS_STYLE = "player_buttons_style"
@@ -3377,3 +3534,61 @@ data class SmartAnalysis(
  * transition is planned to occupy.
  */
 data class TransitionWindow(val start: Float, val end: Float)
+
+/**
+ * An Automix blend in flight, as the scrubber draws it: the beat it is running
+ * on, and whether it is moving. Only republished when one of those changes.
+ */
+data class MixBlend(
+    val beatMs: Float,
+    val beatAnchorNanos: Long,
+    val playing: Boolean,
+)
+
+/**
+ * One side of an Automix blend as the mix popup draws it.
+ */
+class MixDeck(
+    val title: String,
+    val artist: String,
+    val artworkUrl: String?,
+    val bpm: Double,
+    val key: String,
+    val durationMs: Long,
+    val waveStart: Double,
+    val waveEnd: Double,
+    val low: FloatArray = FloatArray(0),
+    val mid: FloatArray = FloatArray(0),
+    val high: FloatArray = FloatArray(0),
+    val analysing: Boolean = false,
+    val decoding: Boolean = false,
+) {
+    fun withWave(low: FloatArray, mid: FloatArray, high: FloatArray, start: Double, end: Double) = MixDeck(
+        title, artist, artworkUrl, bpm, key, durationMs, start, end, low, mid, high, analysing, decoding,
+    )
+
+    fun withDecoding(decoding: Boolean) = if (decoding == this.decoding) this else MixDeck(
+        title, artist, artworkUrl, bpm, key, durationMs, waveStart, waveEnd, low, mid, high, analysing, decoding,
+    )
+}
+
+/**
+ * An Automix blend laid out for the mix popup.
+ */
+class MixTransitionView(
+    val outgoing: MixDeck,
+    val incoming: MixDeck,
+    val outStart: Double,
+    val outEnd: Double,
+    val inStart: Double,
+    val inEnd: Double,
+    val beats: Int,
+    val beatMarks: FloatArray,
+    val fadeOut: FloatArray,
+    val fadeIn: FloatArray,
+    val bassSwapAt: Float = -1f,
+) {
+    fun withDecks(outgoing: MixDeck, incoming: MixDeck) = MixTransitionView(
+        outgoing, incoming, outStart, outEnd, inStart, inEnd, beats, beatMarks, fadeOut, fadeIn, bassSwapAt,
+    )
+}

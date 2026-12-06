@@ -730,6 +730,14 @@ fun CachedSongsScreen(
                                 .clip(CircleShape)
                                 .clickable { searchQuery = "" },
                         )
+
+                        // User profile avatar with larger size & custom / preset avatar support
+                        UserAvatar(
+                            size = 32.dp,
+                            borderWidth = 1.5.dp,
+                            borderColor = Color.White.copy(alpha = 0.35f),
+                            onClick = onProfileClick,
+                        )
                     }
                 }
 

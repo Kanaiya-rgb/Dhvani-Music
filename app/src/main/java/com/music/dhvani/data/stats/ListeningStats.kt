@@ -282,6 +282,17 @@ object ListeningStats {
      * files, and the one being written to is flushed first so that the page
      * agrees with what has just been playing.
      */
+    suspend fun year(year: Int): ReplayYearData = withContext(Dispatchers.IO) {
+        val summary = summary(ReplayPeriod.THIS_YEAR).copy(label = year.toString())
+        ReplayYearData(
+            year = year,
+            summary = summary,
+            dayMs = emptyMap(),
+            monthTops = emptyList(),
+            busiestDaySong = summary.songs.firstOrNull()?.song,
+        )
+    }
+
     suspend fun summary(period: ReplayPeriod): ReplaySummary = withContext(Dispatchers.IO) {
         flushAndAwait()
         val today = LocalDate.now()
@@ -751,22 +762,35 @@ data class RankedEntry(
 )
 
 /** A song row, which keeps the whole [Song] so tapping it can play it. */
+data class ReplayYearData(
+    val year: Int,
+    val summary: ReplaySummary,
+    val dayMs: Map<String, Long>,
+    val monthTops: List<ReplayMonthTop>,
+    val busiestDaySong: Song?,
+)
+
+data class ReplayMonthTop(val month: YearMonth, val song: RankedSong)
+
 data class RankedSong(val song: Song, val ms: Long, val plays: Int)
 
 /** How far back a Replay reaches. */
 enum class ReplayPeriod(val chip: String) {
-    THIS_MONTH("This month"),
-    THIS_YEAR("This year"),
-    ALL_TIME("All time"),
+    THIS_WEEK("Weekly"),
+    THIS_MONTH("Monthly"),
+    THIS_YEAR("Yearly"),
+    ALL_TIME("Lifetime"),
     ;
 
     fun covers(month: YearMonth, today: LocalDate): Boolean = when (this) {
+        THIS_WEEK -> month == YearMonth.from(today)
         THIS_MONTH -> month == YearMonth.from(today)
         THIS_YEAR -> month.year == today.year
         ALL_TIME -> true
     }
 
     fun label(today: LocalDate): String = when (this) {
+        THIS_WEEK -> "This week"
         THIS_MONTH -> YearMonth.from(today).month.name.lowercase(Locale.ROOT)
             .replaceFirstChar { it.uppercase(Locale.ROOT) } + " ${today.year}"
         THIS_YEAR -> today.year.toString()

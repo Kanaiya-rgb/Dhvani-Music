@@ -109,6 +109,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.automirrored.rounded.VolumeDown
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
@@ -142,6 +144,7 @@ import com.music.dhvani.ui.components.AudioPipelineDialog
 import com.music.dhvani.data.settings.AudioListeningMode
 import com.music.dhvani.data.settings.CanvasStyle
 import com.music.dhvani.data.settings.NowPlayingDefaultMode
+import com.music.dhvani.data.settings.PlayerTheme
 import com.music.dhvani.playback.DolbyUtils
 import androidx.compose.runtime.key
 import androidx.compose.ui.platform.LocalContext
@@ -188,10 +191,15 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.foundation.Canvas
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.graphics.vector.toPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -234,12 +242,15 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.media3.common.Player
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import com.music.dhvani.R
 import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
 import coil3.request.ImageRequest
+import coil3.request.crossfade
 import com.music.dhvani.data.canvas.CanvasArtwork
 import com.music.dhvani.data.canvas.CanvasRepository
 import com.music.dhvani.data.canvas.CanvasSource
@@ -257,6 +268,7 @@ import com.music.dhvani.data.NerdStats
 import com.music.dhvani.data.settings.TrackAnalysisState
 import com.music.dhvani.playback.AudioOutputStatus
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.Share
 import android.widget.Toast
@@ -298,6 +310,9 @@ import kotlin.math.roundToInt
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.ColorUtils
 
+val LocalSheetFraction = staticCompositionLocalOf { 1f }
+val LocalPlaybackPositionMs = staticCompositionLocalOf<() -> Long> { { 0L } }
+
 enum class NowPlayingViewMode {
     VIDEO,
     MUSIC,
@@ -330,8 +345,8 @@ private const val SEEK_SETTLE_TOLERANCE_MS = 1_500L
  */
 private const val SEEK_SETTLE_TIMEOUT_MS = 4_000L
 
-private val THUMB_SIZE = 54.dp
-private val HEADER_HEIGHT = 60.dp
+private val THUMB_SIZE = 62.dp
+private val HEADER_HEIGHT = 68.dp
 private val ART_TITLE_GAP = 20.dp
 /**
  * How long the sleeve takes to travel the whole way between the full player and
@@ -977,6 +992,7 @@ fun NowPlayingScreen(
     val context = LocalContext.current
     val density = LocalDensity.current
     val haptics = rememberHaptics()
+    val sheetFraction = LocalSheetFraction.current
 
     val syncedLyricsEnabled by AppSettings.syncedLyrics.collectAsStateWithLifecycle()
     val hideVolumeBar by AppSettings.hideVolumeBar.collectAsStateWithLifecycle()
@@ -1063,7 +1079,7 @@ fun NowPlayingScreen(
 
     var playerViewMode by rememberSaveable {
         // Initialise from the user preference so the player always opens to the
-        // view the user last configured in Settings → Appearance, rather than
+        // view the user last configured in Settings â†’ Appearance, rather than
         // hardcoding VIDEO every time the composable is first composed.
         val pref = AppSettings.playerDefaultViewMode.value
         mutableStateOf(
@@ -1086,14 +1102,27 @@ fun NowPlayingScreen(
     }
     val canvasFrame: Bitmap? = null
     val meshColors = rememberArtworkColors(song.thumbnailUrl, null)
-    val songAccentColor = remember(meshColors) {
-        val dominantColor = meshColors.colors.firstOrNull() ?: Color.White
+    val rawAccent = remember(meshColors) {
+        meshColors.colors.maxByOrNull { color ->
+            val hsl = FloatArray(3)
+            androidx.core.graphics.ColorUtils.colorToHSL(color.toArgb(), hsl)
+            hsl[1]
+        } ?: meshColors.colors.firstOrNull() ?: Color.White
+    }
+    val tunedAccent = remember(rawAccent) {
         val hsl = FloatArray(3)
-        androidx.core.graphics.ColorUtils.colorToHSL(dominantColor.toArgb(), hsl)
+        androidx.core.graphics.ColorUtils.colorToHSL(rawAccent.toArgb(), hsl)
         hsl[1] = hsl[1].coerceAtLeast(0.55f)
-        hsl[2] = hsl[2].coerceIn(0.60f, 0.85f)
+        hsl[2] = hsl[2].coerceIn(0.65f, 0.90f)
         Color(androidx.core.graphics.ColorUtils.HSLToColor(hsl))
     }
+    val sliderActiveColor by animateColorAsState(
+        targetValue = tunedAccent,
+        animationSpec = tween(durationMillis = 800),
+        label = "sliderColor",
+    )
+    val sliderInactiveColor = sliderActiveColor.copy(alpha = 0.28f)
+    val songAccentColor = tunedAccent
     val meshRefreshMs: Long? = null
 
     var scrubbing by remember { mutableStateOf(false) }
@@ -1116,6 +1145,7 @@ fun NowPlayingScreen(
     }
 
     var showAudioPipeline by remember { mutableStateOf(false) }
+    var showMixViewPopup by remember { mutableStateOf(false) }
     var showMediaOutputDialog by remember { mutableStateOf(false) }
     val outputStatus by AudioOutputStatus.current.collectAsStateWithLifecycle()
     var hasPromptedBluetoothPermission by remember { mutableStateOf(false) }
@@ -1193,6 +1223,7 @@ fun NowPlayingScreen(
             false -> {
                 showingRomanization = false
                 romanizedLyrics = null
+                romanizationLoading = false
             }
             true -> {
                 if (persistentRomanization) {
@@ -1208,6 +1239,11 @@ fun NowPlayingScreen(
     }
 
     LaunchedEffect(song.videoId, showingRomanization, needsRomanization, lyrics) {
+        if (needsRomanization == false) {
+            romanizationLoading = false
+            showingRomanization = false
+            return@LaunchedEffect
+        }
         if (showingRomanization && needsRomanization != false && !lyrics.isNullOrEmpty()) {
             val cached = com.music.dhvani.data.lyrics.LyricsRomanization.getCached(song.videoId, lyrics!!)
             if (cached != null) {
@@ -1217,26 +1253,32 @@ fun NowPlayingScreen(
             }
             if (romanizedLyrics == null && !romanizationLoading) {
                 romanizationLoading = true
-                when (val res = com.music.dhvani.data.lyrics.LyricsRomanization.romanize(
-                    context = context.applicationContext,
-                    trackId = song.videoId,
-                    lines = lyrics!!,
-                )) {
-                    is com.music.dhvani.data.lyrics.LyricsRomanization.Result.Romanized -> {
-                        romanizedLyrics = res.lines
-                        showingRomanization = true
-                        romanizationLoading = false
+                try {
+                    when (val res = com.music.dhvani.data.lyrics.LyricsRomanization.romanize(
+                        context = context.applicationContext,
+                        trackId = song.videoId,
+                        lines = lyrics!!,
+                    )) {
+                        is com.music.dhvani.data.lyrics.LyricsRomanization.Result.Romanized -> {
+                            romanizedLyrics = res.lines
+                            showingRomanization = true
+                            romanizationLoading = false
+                        }
+                        is com.music.dhvani.data.lyrics.LyricsRomanization.Result.AlreadyLatin -> {
+                            romanizationLoading = false
+                            showingRomanization = false
+                            romanizationStatus = "Lyrics already in Latin script"
+                        }
+                        com.music.dhvani.data.lyrics.LyricsRomanization.Result.Unavailable -> {
+                            romanizationLoading = false
+                            showingRomanization = false
+                            romanizationStatus = "Pronunciation unavailable"
+                        }
                     }
-                    is com.music.dhvani.data.lyrics.LyricsRomanization.Result.AlreadyLatin -> {
-                        romanizationLoading = false
-                        showingRomanization = false
-                        romanizationStatus = "Lyrics already in Latin script"
-                    }
-                    com.music.dhvani.data.lyrics.LyricsRomanization.Result.Unavailable -> {
-                        romanizationLoading = false
-                        showingRomanization = false
-                        romanizationStatus = "Pronunciation unavailable"
-                    }
+                } catch (e: Exception) {
+                    romanizationLoading = false
+                    showingRomanization = false
+                    romanizationStatus = "Pronunciation unavailable"
                 }
             }
         }
@@ -1316,6 +1358,7 @@ fun NowPlayingScreen(
         if (needsRomanization == false) {
             haptics.play(Haptic.Tap)
             showingRomanization = false
+            romanizationLoading = false
             romanizationStatus = "Lyrics already in English / Latin"
             android.widget.Toast.makeText(
                 context,
@@ -1324,10 +1367,12 @@ fun NowPlayingScreen(
             ).show()
         } else if (showingRomanization) {
             showingRomanization = false
+            romanizationLoading = false
             com.music.dhvani.data.settings.AppSettings.setLyricsRomanization(false)
             haptics.play(Haptic.Select)
         } else if (romanizedLyrics != null) {
             showingRomanization = true
+            romanizationLoading = false
             com.music.dhvani.data.settings.AppSettings.setLyricsRomanization(true)
             haptics.play(Haptic.Select)
         } else {
@@ -1336,6 +1381,7 @@ fun NowPlayingScreen(
             val cached = lyrics?.let { com.music.dhvani.data.lyrics.LyricsRomanization.getCached(song.videoId, it) }
             if (cached != null) {
                 romanizedLyrics = cached
+                romanizationLoading = false
                 haptics.play(Haptic.ToggleOn)
             } else {
                 val source = lyrics.orEmpty()
@@ -1343,37 +1389,43 @@ fun NowPlayingScreen(
                     romanizationLoading = true
                     haptics.play(Haptic.Tap)
                     translationScope.launch {
-                        when (val res = com.music.dhvani.data.lyrics.LyricsRomanization.romanize(
-                            context = context.applicationContext,
-                            trackId = song.videoId,
-                            lines = source,
-                        )) {
-                            is com.music.dhvani.data.lyrics.LyricsRomanization.Result.Romanized -> {
-                                romanizedLyrics = res.lines
-                                showingRomanization = true
-                                romanizationLoading = false
-                                haptics.play(Haptic.ToggleOn)
+                        try {
+                            when (val res = com.music.dhvani.data.lyrics.LyricsRomanization.romanize(
+                                context = context.applicationContext,
+                                trackId = song.videoId,
+                                lines = source,
+                            )) {
+                                is com.music.dhvani.data.lyrics.LyricsRomanization.Result.Romanized -> {
+                                    romanizedLyrics = res.lines
+                                    showingRomanization = true
+                                    romanizationLoading = false
+                                    haptics.play(Haptic.ToggleOn)
+                                }
+                                is com.music.dhvani.data.lyrics.LyricsRomanization.Result.AlreadyLatin -> {
+                                    romanizationLoading = false
+                                    showingRomanization = false
+                                    romanizationStatus = "Lyrics already in Latin script"
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        "Lyrics are already in English / Latin",
+                                        android.widget.Toast.LENGTH_SHORT,
+                                    ).show()
+                                }
+                                com.music.dhvani.data.lyrics.LyricsRomanization.Result.Unavailable -> {
+                                    romanizationLoading = false
+                                    showingRomanization = false
+                                    romanizationStatus = "Pronunciation unavailable"
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        "Pronunciation unavailable for this song",
+                                        android.widget.Toast.LENGTH_SHORT,
+                                    ).show()
+                                }
                             }
-                            is com.music.dhvani.data.lyrics.LyricsRomanization.Result.AlreadyLatin -> {
-                                romanizationLoading = false
-                                showingRomanization = false
-                                romanizationStatus = "Lyrics already in Latin script"
-                                android.widget.Toast.makeText(
-                                    context,
-                                    "Lyrics are already in English / Latin",
-                                    android.widget.Toast.LENGTH_SHORT,
-                                ).show()
-                            }
-                            com.music.dhvani.data.lyrics.LyricsRomanization.Result.Unavailable -> {
-                                romanizationLoading = false
-                                showingRomanization = false
-                                romanizationStatus = "Pronunciation unavailable"
-                                android.widget.Toast.makeText(
-                                    context,
-                                    "Pronunciation unavailable for this song",
-                                    android.widget.Toast.LENGTH_SHORT,
-                                ).show()
-                            }
+                        } catch (e: Exception) {
+                            romanizationLoading = false
+                            showingRomanization = false
+                            romanizationStatus = "Pronunciation unavailable"
                         }
                     }
                 }
@@ -1382,7 +1434,6 @@ fun NowPlayingScreen(
     }
 
     LaunchedEffect(song.videoId, targetLang) {
-        lyricsOpen = false
         showingTranslation = false
         translatedLyrics = null
         translationStatus = null
@@ -1502,7 +1553,9 @@ fun NowPlayingScreen(
     // handle doesn't snap back and then jump forward once loading finishes.
     var pendingSeek by remember { mutableStateOf<Float?>(null) }
 
-    val fraction = if (durationMs > 0) positionMs.toFloat() / durationMs else 0f
+    val positionProvider = LocalPlaybackPositionMs.current
+    val effectivePositionMs = positionProvider().let { if (it > 0L) it else positionMs }
+    val fraction = if (durationMs > 0) effectivePositionMs.toFloat() / durationMs else 0f
     val isTrackOffline = song.localUri != null || song.localPath != null ||
         song.videoId.startsWith("local:") || song.videoId.startsWith("file:") || song.videoId.startsWith("content:") ||
         com.music.dhvani.download.Downloads.saved.value.containsKey(song.videoId)
@@ -1569,6 +1622,7 @@ fun NowPlayingScreen(
         Animatable(initialStream.coerceIn(0f, 1f))
     }
     var volumeDragging by remember { mutableStateOf(false) }
+    var lastUserVolumeSetMs by remember { mutableStateOf(0L) }
     var systemVolume by remember { mutableFloatStateOf(volume.value) }
     var lastSetSysVolume by remember { mutableIntStateOf((volume.value * maxVolume).roundToInt()) }
     var showVolumePercent by remember { mutableStateOf(false) }
@@ -1587,7 +1641,7 @@ fun NowPlayingScreen(
             isFirstVolumeLaunch = false
             return@LaunchedEffect
         }
-        if (!volumeDragging) {
+        if (!volumeDragging && android.os.SystemClock.elapsedRealtime() - lastUserVolumeSetMs > 600L) {
             showVolumePercent = true
             volumeHideJob?.cancel()
             volumeHideJob = scope.launch {
@@ -1736,6 +1790,7 @@ fun NowPlayingScreen(
     // own geometry is known. Zero until the first measure, which is fine: there
     // is nothing to show that early either.
     var heroHeight by remember { mutableStateOf(0.dp) }
+    var stillBottomDp by remember { mutableStateOf(0.dp) }
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     // What sits between the status bar and the artwork: the drag strip in a
     // sheet, plain padding in a pane. Read in three places — the strip itself,
@@ -1777,12 +1832,57 @@ fun NowPlayingScreen(
     // position into the same space as the two edges above.
     var dismissBandSpace by remember { mutableStateOf<LayoutCoordinates?>(null) }
 
-    Box(modifier = modifier.fillMaxSize()) {
-        // Keyed on the track: the backdrop drifts when the player opens and on
-        // every skip, then rests. Position ticks recompose this screen twice a
-        // second and must not drag a full-screen blur along with them, which is
-        // why the palette is passed as one immutable value.
-        MeshGradientBackground(palette = meshColors, trackKey = song.videoId)
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                val f = sheetFraction
+                alpha = if (docked) 1f else f.coerceIn(0f, 1f)
+            }
+    ) {
+        val playerTheme by AppSettings.playerTheme.collectAsStateWithLifecycle()
+        val artworkMesh = rememberArtworkMesh(song.artworkAt(ART_PX))
+        val fullArtworkBlur = if (playerTheme == PlayerTheme.SIMPLE || (playerTheme == PlayerTheme.DEFAULT && (lyricsOpen || queueOpen))) {
+            rememberFullArtworkBlurImage(song.artworkAt(ART_PX))
+        } else {
+            null
+        }
+
+        val fullArtworkBackdropAlpha by animateFloatAsState(
+            targetValue = if ((playerTheme == PlayerTheme.DEFAULT && (lyricsOpen || queueOpen)) || playerTheme == PlayerTheme.SIMPLE) 1f else 0f,
+            animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+            label = "fullArtworkBackdropAlpha",
+        )
+
+        when (playerTheme) {
+            PlayerTheme.DEFAULT -> {
+                ArtworkMeshBackdrop(
+                    mesh = artworkMesh,
+                    seam = { if (lyricsOpen || queueOpen) 0.dp else stillBottomDp },
+                    modifier = Modifier.fillMaxSize(),
+                    fallback = meshColors.colors.firstOrNull() ?: Color(0xFF201A18),
+                )
+                if (fullArtworkBackdropAlpha > 0.001f) {
+                    FullArtworkBackdrop(
+                        image = fullArtworkBlur,
+                        fallback = meshColors.colors.firstOrNull() ?: Color(0xFF181818),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer { alpha = fullArtworkBackdropAlpha },
+                    )
+                }
+            }
+            PlayerTheme.LEGACY -> {
+                MeshGradientBackground(palette = meshColors, trackKey = song.videoId)
+            }
+            PlayerTheme.SIMPLE -> {
+                FullArtworkBackdrop(
+                    image = fullArtworkBlur,
+                    fallback = meshColors.colors.firstOrNull() ?: Color(0xFF181818),
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
 
 
         val ambientPosterAlpha by animateFloatAsState(
@@ -1791,7 +1891,7 @@ fun NowPlayingScreen(
             label = "ambientPosterAlpha",
         )
         val ambientScrimAlpha by animateFloatAsState(
-            targetValue = if (showCanvasVideo && canvasRendered && isFullScreenCanvas) 0f else 0.32f,
+            targetValue = if (showCanvasVideo && canvasRendered && isFullScreenCanvas) 0f else 0.25f,
             animationSpec = tween(durationMillis = 400),
             label = "ambientScrimAlpha",
         )
@@ -1801,20 +1901,15 @@ fun NowPlayingScreen(
         // Background styling according to user setting (Blur, Gradient, or Default theme wash)
         when (playerBackgroundStyle) {
             PlayerBackgroundStyle.BLUR -> {
-                if (ambientPosterAlpha > 0.001f && !reduceDynamicBlur) {
-                    AsyncImage(
-                        model = ImageRequest.Builder(context)
-                            .data(song.artworkAt(ART_PX))
-                            .size(ART_PX)
-                            .build(),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
+                if (ambientPosterAlpha > 0.001f && !reduceDynamicBlur && playerTheme != PlayerTheme.SIMPLE) {
+                    val styleBlur = rememberFullArtworkBlurImage(song.artworkAt(ART_PX))
+                    FullArtworkBackdrop(
+                        image = styleBlur,
+                        fallback = Color.Transparent,
+                        scrimAlpha = 0f,
                         modifier = Modifier
                             .fillMaxSize()
-                            .blur(50.dp)
-                            .graphicsLayer {
-                                alpha = ambientPosterAlpha
-                            },
+                            .graphicsLayer { alpha = ambientPosterAlpha },
                     )
                 }
             }
@@ -1966,6 +2061,7 @@ fun NowPlayingScreen(
                     model = ImageRequest.Builder(context)
                         .data(song.artworkAt(ART_PX))
                         .size(ART_PX)
+                        .crossfade(300)
                         .build(),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
@@ -2205,7 +2301,9 @@ fun NowPlayingScreen(
             // the stats block is inside a condition that flips as the sleeve
             // collapses, and re-subscribing to a flow on every frame of that
             // collapse is a waste of a subscription.
-            val smartFadeOn by AppSettings.smartFadeEnabled.collectAsStateWithLifecycle()
+            val smartFadeRaw by AppSettings.smartFadeEnabled.collectAsStateWithLifecycle()
+            val automixModelStatus by com.music.dhvani.playback.smart.AutomixModels.status.collectAsStateWithLifecycle()
+            val smartFadeOn = smartFadeRaw && automixModelStatus is com.music.dhvani.playback.smart.AutomixModels.Status.Ready
             val smartAnalysis by AppSettings.smartAnalysis.collectAsStateWithLifecycle()
             val hidePlayerThumbnail by AppSettings.hidePlayerThumbnail.collectAsStateWithLifecycle()
             val cropAlbumArt by AppSettings.cropAlbumArt.collectAsStateWithLifecycle()
@@ -2339,6 +2437,10 @@ fun NowPlayingScreen(
                 if (bannerBottom != heroHeight) {
                     SideEffect { heroHeight = bannerBottom }
                 }
+                val stillBottom = statusBarTop + topStrip + ART_BOX_TOP_PAD + groupTop + fullArt
+                if (stillBottom != stillBottomDp) {
+                    SideEffect { stillBottomDp = stillBottom }
+                }
 
                 // Empty state lives on this Box, not the AsyncImage: a
                 // background *and* a painter both trying to fill the same
@@ -2353,6 +2455,33 @@ fun NowPlayingScreen(
                         // recomposes and re-measures this Box — cover, clip and
                         // all — once per frame. Read at placement instead, the
                         // same movement costs a placement pass.
+                        .let { mod ->
+                            val dock = LocalPlayerDock.current
+                            DisposableEffect(dock) {
+                                dock?.attached = true
+                                onDispose { dock?.attached = false }
+                            }
+                            if (dock != null) {
+                                mod.graphicsLayer {
+                                    val t = dock.openFraction()
+                                    val mini = dock.miniArtOnScreen()
+                                    if (t < 1f && mini != null && size.width > 0f && size.height > 0f) {
+                                        val targetCenterX = artStart.toPx() + size.width / 2f
+                                        val targetCenterY = artTop.toPx() + size.height / 2f
+                                        val miniCenterX = mini.center.x
+                                        val miniCenterY = mini.center.y
+                                        val sX = mini.width / size.width
+                                        val sY = mini.height / size.height
+                                        val s = sX + (1f - sX) * t
+                                        val sYVal = sY + (1f - sY) * t
+                                        scaleX = s
+                                        scaleY = sYVal
+                                        translationX = (miniCenterX - targetCenterX) * (1f - t)
+                                        translationY = (miniCenterY - targetCenterY) * (1f - t)
+                                    }
+                                }
+                            } else mod
+                        }
                         .offset { IntOffset(artStart.roundToPx(), artTop.roundToPx()) }
                         .size(if (hidePlayerThumbnail) 0.dp else artSize)
                         // Where the dismiss band starts. Read here, above the
@@ -2367,9 +2496,12 @@ fun NowPlayingScreen(
                             // The paused shrink and the swipe nudge only make
                             // sense on the full sleeve.
                             val idle = artScale + (1f - artScale) * p
-                            scaleX = idle
-                            scaleY = idle
-                            translationX = swipeSettle * (1f - p)
+                            val f = if (docked) 1f else sheetFraction.coerceIn(0f, 1f)
+                            val dockScale = androidx.compose.ui.util.lerp(0.28f, 1f, f)
+                            scaleX = idle * dockScale
+                            scaleY = idle * dockScale
+                            translationX = swipeSettle * (1f - p) - (1f - f) * (maxWidth.toPx() * 0.32f)
+                            translationY = (1f - f) * (maxHeight.toPx() * 0.42f)
                             if (hidePlayerThumbnail) alpha = 0f
                         }
                         // Collapsed, the sleeve is the way back: tapping the
@@ -2467,6 +2599,7 @@ fun NowPlayingScreen(
                                 model = ImageRequest.Builder(LocalContext.current)
                                     .data(song.artworkAt(ART_PX))
                                     .size(ART_PX)
+                                    .crossfade(300)
                                     .build(),
                                 contentDescription = null,
                                 // Video thumbnails are 16:9; letterboxing them inside
@@ -2541,14 +2674,33 @@ fun NowPlayingScreen(
                             // Only when Automix is actually switched on:
                             // otherwise this would report on analysis nothing is
                             // going to use, which is noise rather than a stat.
-                            if (smartFadeOn) {
-                                val planDetails = smartAnalysis.livePlanDetails
-                                val automixText = if (!planDetails.isNullOrBlank()) {
-                                    "Automix · $planDetails"
-                                } else {
-                                    "Automix · this song " +
-                                        smartAnalysis.current.label() +
-                                        " · next " + smartAnalysis.next.label()
+                            val nerdSongTransitions by AppSettings.songTransitionsEnabled.collectAsStateWithLifecycle()
+                            val nerdTransitionStyle by AppSettings.transitionStyle.collectAsStateWithLifecycle()
+                            if (smartFadeOn || (nerdSongTransitions && nerdTransitionStyle == AppSettings.TransitionStyle.CROSSFADE)) {
+                                val automixDetail by AppSettings.automixDetail.collectAsStateWithLifecycle()
+                                val nerdMixing by AppSettings.smartMixInProgress.collectAsStateWithLifecycle()
+                                val planDetails = automixDetail ?: smartAnalysis.livePlanDetails
+                                val nerdCrossfadeSec by AppSettings.crossfadeSeconds.collectAsStateWithLifecycle()
+                                val crossfadeMs = nerdCrossfadeSec * 1000L
+                                val posMs = LocalPlaybackPositionMs.current()
+                                val remainingMs = (durationMs - posMs).coerceAtLeast(0L)
+                                val automixText = when {
+                                    nerdTransitionStyle == AppSettings.TransitionStyle.CROSSFADE -> {
+                                        if (nerdMixing || (durationMs > 0L && remainingMs <= crossfadeMs)) {
+                                            "Crossfade • crossfading now • ${nerdCrossfadeSec}s"
+                                        } else if (durationMs > 0L) {
+                                            val inSec = ((remainingMs - crossfadeMs) / 1000L).coerceAtLeast(0L)
+                                            "Crossfade • in ${inSec}s • ${nerdCrossfadeSec}s"
+                                        } else {
+                                            "Crossfade • ${nerdCrossfadeSec}s"
+                                        }
+                                    }
+                                    !planDetails.isNullOrBlank() -> planDetails
+                                    nerdMixing -> "Automix • mixing now"
+                                    else ->
+                                        "Automix • this song: " +
+                                            smartAnalysis.current.label() +
+                                            " • next: " + smartAnalysis.next.label()
                                 }
                                 Text(
                                     text = automixText,
@@ -2557,14 +2709,9 @@ fun NowPlayingScreen(
                                     // one describes the audio, this one describes
                                     // the app, and the ranking should show.
                                     color = Color.White.copy(alpha = 0.5f),
-                                    maxLines = 1,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
                                     textAlign = TextAlign.Center,
-                                    modifier = Modifier.basicMarquee(
-                                        iterations = Int.MAX_VALUE,
-                                        initialDelayMillis = 2000,
-                                        repeatDelayMillis = 1500,
-                                        velocity = 28.dp,
-                                    ),
                                 )
                             }
                         }
@@ -2581,7 +2728,34 @@ fun NowPlayingScreen(
                                 .height(groupTop + fullArt)
                         } else {
                             Modifier
-                                .offset { IntOffset(artStart.roundToPx(), artTop.roundToPx()) }
+                                .let { mod ->
+                            val dock = LocalPlayerDock.current
+                            DisposableEffect(dock) {
+                                dock?.attached = true
+                                onDispose { dock?.attached = false }
+                            }
+                            if (dock != null) {
+                                mod.graphicsLayer {
+                                    val t = dock.openFraction()
+                                    val mini = dock.miniArtOnScreen()
+                                    if (t < 1f && mini != null && size.width > 0f && size.height > 0f) {
+                                        val targetCenterX = artStart.toPx() + size.width / 2f
+                                        val targetCenterY = artTop.toPx() + size.height / 2f
+                                        val miniCenterX = mini.center.x
+                                        val miniCenterY = mini.center.y
+                                        val sX = mini.width / size.width
+                                        val sY = mini.height / size.height
+                                        val s = sX + (1f - sX) * t
+                                        val sYVal = sY + (1f - sY) * t
+                                        scaleX = s
+                                        scaleY = sYVal
+                                        translationX = (miniCenterX - targetCenterX) * (1f - t)
+                                        translationY = (miniCenterY - targetCenterY) * (1f - t)
+                                    }
+                                }
+                            } else mod
+                        }
+                        .offset { IntOffset(artStart.roundToPx(), artTop.roundToPx()) }
                                 .size(artSize)
                         },
                         shape = if (isHeroActive) {
@@ -2590,7 +2764,7 @@ fun NowPlayingScreen(
                             RoundedCornerShape(lerp(10.dp, 7.dp, p))
                         },
                         enabled = coverDoubleTapSeek && !queueOpen && !lyricsOpen && p < 0.05f,
-                        positionMs = positionMs,
+                        positionMs = effectivePositionMs,
                         durationMs = durationMs,
                         onSeek = onSeek,
                         haptics = haptics,
@@ -2683,8 +2857,37 @@ fun NowPlayingScreen(
                                     ),
                             )
                         }
+                        val artistText = song.artist
+                        val artistMatches = remember(artistText) {
+                            Regex("[^,&]+(?:\\s+(?!feat\\.?\\b|ft\\.?\\b|x\\b)[^,&]+)*", RegexOption.IGNORE_CASE)
+                                .findAll(artistText)
+                                .map { it.range to it.value.trim() }
+                                .filter { it.second.isNotBlank() }
+                                .toList()
+                        }
+                        val annotatedArtists = remember(artistText, artistMatches, song.artistId) {
+                            androidx.compose.ui.text.buildAnnotatedString {
+                                append(artistText)
+                                artistMatches.forEachIndexed { idx, (range, name) ->
+                                    addLink(
+                                        clickable = androidx.compose.ui.text.LinkAnnotation.Clickable(
+                                            tag = "artist_$idx",
+                                            linkInteractionListener = {
+                                                if (idx == 0 && !song.artistId.isNullOrBlank()) {
+                                                    onOpenArtist(song.artistId)
+                                                } else {
+                                                    onOpenArtist("name:$name")
+                                                }
+                                            },
+                                        ),
+                                        start = range.first,
+                                        end = range.last + 1,
+                                    )
+                                }
+                            }
+                        }
                         Text(
-                            text = song.artist,
+                            text = annotatedArtists,
                             style = MaterialTheme.typography.titleLarge.copy(
                                 fontWeight = FontWeight.W500,
                                 fontSize = titleSize,
@@ -2698,15 +2901,14 @@ fun NowPlayingScreen(
                                     initialDelayMillis = 1800,
                                     repeatDelayMillis = 1200,
                                     velocity = 30.dp,
-                                )
-                                .opensPage(song.artistId, onOpenArtist),
+                                ),
                         )
                     }
                     Spacer(Modifier.width(10.dp))
                     // Beside the credits rather than down in the toggle row:
                     // liking is about *this song*, and the row below is about
                     // how the queue plays. Works for both signed-in and guest users.
-                    if (song.localUri == null) {
+                    if (!queueOpen && !lyricsOpen && song.localUri == null) {
                         val liked = likeStatus == LikeStatus.LIKE
                         CircleGlyph(
                             icon = if (liked) DhvaniIcons.HeartFilled else DhvaniIcons.Heart,
@@ -2721,7 +2923,7 @@ fun NowPlayingScreen(
                         )
                         Spacer(Modifier.width(8.dp))
                     }
-                    if (!lyricsFullScreen) {
+                    if (!queueOpen && !lyricsFullScreen) {
                         CircleGlyph(
                             icon = Icons.Rounded.Fullscreen,
                             contentDescription = "Cinema Mode",
@@ -2746,7 +2948,8 @@ fun NowPlayingScreen(
                 if (lyricsOpen) {
                     LyricsPanel(
                         lines = displayedLyrics,
-                        positionMs = positionMs,
+                        lyricsUnavailable = lyricsUnavailable,
+                        positionMs = effectivePositionMs,
                         lyricsOffsetMs = lyricsOffsetMs,
                         isPlaying = isPlaying,
                         onSeekToLine = {
@@ -2790,33 +2993,24 @@ fun NowPlayingScreen(
                                 translationY = (1f - p) * 26.dp.toPx()
                             },
                     )
-
-                    // Fullscreen lyrics action buttons
-                    if (lyricsFullScreen) {
-                        if (!lyrics.isNullOrEmpty()) {
-                            Column(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(top = titleTop + HEADER_HEIGHT + 10.dp, end = 0.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                            ) {
-                                // Floating Romanization [ 🗣️ ] button
-                                Surface(
-                                    shape = CircleShape,
-                                    color = Color.White.copy(alpha = if (showingRomanization) 0.35f else 0.16f),
-                                    border = BorderStroke(
-                                        1.2.dp,
-                                        Brush.verticalGradient(
-                                            listOf(
-                                                Color.White.copy(alpha = if (showingRomanization) 0.55f else 0.35f),
-                                                Color.White.copy(alpha = 0.15f),
-                                            )
-                                        ),
-                                    ),
-                                    shadowElevation = 16.dp,
+                    if (!lyricsFullScreen) {
+                        Row(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp, vertical = 4.dp)
+                                .graphicsLayer {
+                                    alpha = ((p - 0.45f) / 0.55f).coerceIn(0f, 1f)
+                                },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            if (!lyrics.isNullOrEmpty()) {
+                                Box(
                                     modifier = Modifier
-                                        .size(38.dp)
+                                        .size(42.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White.copy(alpha = if (showingRomanization) 0.32f else 0.15f))
                                         .clickable(
                                             interactionSource = remember { MutableInteractionSource() },
                                             indication = null,
@@ -2825,51 +3019,142 @@ fun NowPlayingScreen(
                                             toggleRomanization()
                                             onLyricsInteraction()
                                         },
+                                    contentAlignment = Alignment.Center,
                                 ) {
-                                    Box(
-                                        modifier = Modifier.fillMaxSize(),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        if (romanizationLoading) {
-                                            CircularProgressIndicator(
-                                                modifier = Modifier.size(20.dp),
-                                                color = Color.White,
-                                                strokeWidth = 2.dp,
-                                            )
-                                        } else {
-                                            Icon(
-                                                painter = painterResource(id = R.drawable.ic_speaking),
-                                                contentDescription = if (showingRomanization) "Hide pronunciation" else "Show pronunciation (Romanize)",
-                                                tint = if (showingRomanization) MaterialTheme.colorScheme.primary else Color.White,
-                                                modifier = Modifier.size(22.dp),
-                                            )
-                                        }
+                                    if (romanizationLoading && needsRomanization != false) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(20.dp),
+                                            color = Color.White,
+                                            strokeWidth = 2.dp,
+                                        )
+                                    } else {
+                                        Icon(
+                                            painter = painterResource(id = R.drawable.ic_speaking),
+                                            contentDescription = if (showingRomanization) "Hide pronunciation" else "Show pronunciation (Romanize)",
+                                            tint = if (showingRomanization) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.95f),
+                                            modifier = Modifier.size(24.dp),
+                                        )
+                                    }
+                                }
+                            } else {
+                                Spacer(modifier = Modifier.size(42.dp))
+                            }
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White.copy(alpha = if (showingTranslation) 0.28f else 0.14f))
+                                        .combinedClickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null,
+                                            onClick = {
+                                                haptics.play(Haptic.Tap)
+                                                toggleTranslation()
+                                                onLyricsInteraction()
+                                            },
+                                            onLongClick = {
+                                                showLangSelector = true
+                                            },
+                                        ),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (translationLoading) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(16.dp),
+                                            color = Color.White,
+                                            strokeWidth = 2.dp,
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Translate,
+                                            contentDescription = if (showingTranslation) "Show original lyrics" else "Translate lyrics",
+                                            tint = if (showingTranslation) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.90f),
+                                            modifier = Modifier.size(19.dp),
+                                        )
                                     }
                                 }
                             }
                         }
+                    }
 
-                        // Bottom controls for fullscreen lyrics (Lyrics Source button placed at bottom right where close button was)
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(end = 24.dp, bottom = 24.dp),
-                        ) {
+                    // Fullscreen lyrics action buttons
+                    if (lyricsFullScreen) {
+                        if (!lyrics.isNullOrEmpty()) {
+                            // Top-Right: Romanization [ ðŸ—£ï¸ ] button
                             Surface(
                                 shape = CircleShape,
-                                color = Color.White.copy(alpha = 0.14f),
+                                color = Color.White.copy(alpha = if (showingRomanization) 0.35f else 0.16f),
                                 border = BorderStroke(
                                     1.2.dp,
                                     Brush.verticalGradient(
                                         listOf(
-                                            Color.White.copy(alpha = 0.45f),
+                                            Color.White.copy(alpha = if (showingRomanization) 0.55f else 0.35f),
                                             Color.White.copy(alpha = 0.15f),
                                         )
                                     ),
                                 ),
                                 shadowElevation = 16.dp,
                                 modifier = Modifier
-                                    .size(50.dp)
+                                    .align(Alignment.TopEnd)
+                                    .padding(top = titleTop + HEADER_HEIGHT + 10.dp, end = 0.dp)
+                                    .size(38.dp)
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                    ) {
+                                        haptics.play(Haptic.Tap)
+                                        toggleRomanization()
+                                        onLyricsInteraction()
+                                    },
+                            ) {
+                                Box(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (romanizationLoading && needsRomanization != false) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(20.dp),
+                                            color = Color.White,
+                                            strokeWidth = 2.dp,
+                                        )
+                                    } else {
+                                        Icon(
+                                            painter = painterResource(id = R.drawable.ic_speaking),
+                                            contentDescription = if (showingRomanization) "Hide pronunciation" else "Show pronunciation (Romanize)",
+                                            tint = if (showingRomanization) MaterialTheme.colorScheme.primary else Color.White,
+                                            modifier = Modifier.size(22.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Bottom-Right: Floating Lyrics Source [ Layers ] button (Larger and comfortable to tap)
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(end = 20.dp, bottom = 28.dp),
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = Color.White.copy(alpha = 0.18f),
+                                border = BorderStroke(
+                                    1.2.dp,
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            Color.White.copy(alpha = 0.45f),
+                                            Color.White.copy(alpha = 0.18f),
+                                        )
+                                    ),
+                                ),
+                                shadowElevation = 16.dp,
+                                modifier = Modifier
+                                    .size(52.dp)
                                     .clickable(
                                         interactionSource = remember { MutableInteractionSource() },
                                         indication = null,
@@ -2887,7 +3172,7 @@ fun NowPlayingScreen(
                                         imageVector = Icons.Rounded.Layers,
                                         contentDescription = "Lyrics Source",
                                         tint = Color.White,
-                                        modifier = Modifier.size(22.dp),
+                                        modifier = Modifier.size(25.dp),
                                     )
                                 }
                             }
@@ -2915,6 +3200,11 @@ fun NowPlayingScreen(
                             onRemove = onRemoveFromQueue,
                             onMove = onMoveInQueue,
                             onClear = onClearQueue,
+                            shuffleEnabled = shuffleEnabled,
+                            onToggleShuffle = onToggleShuffle,
+                            repeatMode = repeatMode,
+                            onCycleRepeat = onCycleRepeat,
+                            onToggleAutoplay = onToggleAutoplay,
                             onScrollDirection = { isScrollingDown ->
                                 if (isScrollingDown && !queueFullScreen) {
                                     queueFullScreen = true
@@ -2935,8 +3225,8 @@ fun NowPlayingScreen(
             // every screen instead of being shoved off the bottom of a tall one.
             AnimatedVisibility(
                 visible = (!lyricsOpen || !lyricsFullScreen) && (!queueOpen || !queueFullScreen),
-                enter = fadeIn(tween(280)) + expandVertically(tween(350)),
-                exit = fadeOut(tween(220)) + shrinkVertically(tween(350)),
+                enter = fadeIn(tween(280)),
+                exit = fadeOut(tween(220)),
             ) {
                 Column(
                     modifier = Modifier
@@ -2950,94 +3240,6 @@ fun NowPlayingScreen(
                             .fillMaxWidth()
                             .padding(horizontal = 4.dp, vertical = 2.dp),
                     ) {
-                        // Action buttons row: Romanization (left) and Share + Translator (right)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 4.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            // Left: Romanization [ 🗣️ ] button (pronounced, enlarged)
-                            if (!lyrics.isNullOrEmpty()) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(42.dp)
-                                        .clip(CircleShape)
-                                        .background(Color.White.copy(alpha = if (showingRomanization) 0.32f else 0.15f))
-                                        .clickable(
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            indication = null,
-                                        ) {
-                                            haptics.play(Haptic.Tap)
-                                            toggleRomanization()
-                                            onLyricsInteraction()
-                                        },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    if (romanizationLoading) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(20.dp),
-                                            color = Color.White,
-                                            strokeWidth = 2.dp,
-                                        )
-                                    } else {
-                                        Icon(
-                                            painter = painterResource(id = R.drawable.ic_speaking),
-                                            contentDescription = if (showingRomanization) "Hide pronunciation" else "Show pronunciation (Romanize)",
-                                            tint = if (showingRomanization) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.95f),
-                                            modifier = Modifier.size(24.dp),
-                                        )
-                                    }
-                                }
-                            } else {
-                                Spacer(modifier = Modifier.size(42.dp))
-                            }
-
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                // Translator [ 文A ] button
-                                Box(
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(CircleShape)
-                                        .background(Color.White.copy(alpha = if (showingTranslation) 0.28f else 0.14f))
-                                        .combinedClickable(
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            indication = null,
-                                            // Single tap → translation toggle
-                                            onClick = {
-                                                haptics.play(Haptic.Tap)
-                                                toggleTranslation()
-                                                onLyricsInteraction()
-                                            },
-                                            // Long press → language picker
-                                            onLongClick = {
-                                                showLangSelector = true
-                                            },
-                                        ),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    if (translationLoading) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(16.dp),
-                                            color = Color.White,
-                                            strokeWidth = 2.dp,
-                                        )
-                                    } else {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Translate,
-                                            contentDescription = if (showingTranslation) "Show original lyrics" else "Translate lyrics",
-                                            tint = if (showingTranslation) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.90f),
-                                            modifier = Modifier.size(19.dp),
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
                         // Lyrics source attribution + "Change" link
                         Row(
                             modifier = Modifier
@@ -3060,6 +3262,7 @@ fun NowPlayingScreen(
                                 showingTranslation && translatedLyrics != null -> "Lyrics translated to $targetName"
                                 showingRomanization && romanizedLyrics != null -> "Pronunciation (Romanized) enabled"
                                 romanizationStatus != null -> romanizationStatus!!
+                                hasNoLyrics && !lyricsUnavailable -> "Lyrics are loading"
                                 hasNoLyrics -> "No lyrics found"
                                 else -> "Lyrics by $providerName"
                             }
@@ -3084,24 +3287,59 @@ fun NowPlayingScreen(
                             )
                         }
                     }
+                } else if (queueOpen) {
+                    // Sleek Apple Music / BitChord style "â™ª Lyrics >" button
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable {
+                                queueOpen = false
+                                queueFullScreen = false
+                                lyricsOpen = true
+                                lyricsFullScreen = false
+                                onLyricsInteraction()
+                            }
+                            .padding(horizontal = 4.dp, vertical = 6.dp),
+                    ) {
+                        Icon(
+                            imageVector = DhvaniIcons.MusicNote,
+                            contentDescription = null,
+                            tint = sliderActiveColor.copy(alpha = 0.90f),
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "Lyrics",
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 15.sp,
+                            ),
+                            color = sliderActiveColor.copy(alpha = 0.95f),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = sliderActiveColor.copy(alpha = 0.65f),
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                 } else if (syncedLyricsEnabled) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            // The slider's touch target reaches ~13dp above the
-                            // drawn bar, so the strip reads as further off it than
-                            // it is. Nudged down into that dead space, the same way
-                            // the timestamps below are pulled back up into it.
-                            .offset(y = 6.dp),
+                            .offset(y = (-6).dp)
                     ) {
                         if (!displayedLyrics.isNullOrEmpty()) {
                             CurrentLyricLine(
                                 lines = displayedLyrics,
                                 trackKey = song.videoId,
-                                positionMs = positionMs,
+                                positionMs = effectivePositionMs,
                                 lyricsOffsetMs = lyricsOffsetMs,
                                 isPlaying = isPlaying,
                                 durationMs = durationMs,
+                                accentColor = sliderActiveColor,
                                 // Still visible over the queue, so still a valid way
                                 // in: opens the same full lyrics panel it always has,
                                 // closing the queue behind it the same way the "Up
@@ -3129,35 +3367,40 @@ fun NowPlayingScreen(
                     }
                 }
             val mixing by AppSettings.smartMixInProgress.collectAsStateWithLifecycle()
+            val smartMixBlend by AppSettings.smartMixBlend.collectAsStateWithLifecycle()
             val transitionWindow by AppSettings.smartTransitionWindow.collectAsStateWithLifecycle()
+            val sliderSongTransitions by AppSettings.songTransitionsEnabled.collectAsStateWithLifecycle()
+            val sliderTransitionStyle by AppSettings.transitionStyle.collectAsStateWithLifecycle()
+            val sliderCrossfadeSec by AppSettings.crossfadeSeconds.collectAsStateWithLifecycle()
+            val isCrossfadeMode = sliderSongTransitions && sliderTransitionStyle == AppSettings.TransitionStyle.CROSSFADE
+            val isAutomixMode = sliderSongTransitions && sliderTransitionStyle != AppSettings.TransitionStyle.CROSSFADE
+            val isCrossfadingNow = isCrossfadeMode && durationMs > 0L && sliderCrossfadeSec > 0 && (durationMs - LocalPlaybackPositionMs.current()) <= (sliderCrossfadeSec * 1000L)
+            val effectiveBlend = if (isCrossfadingNow && !scrubbing) {
+                com.music.dhvani.data.settings.MixBlend(beatMs = 500f, beatAnchorNanos = 0L, playing = isPlaying)
+            } else {
+                smartMixBlend
+            }
+            val mixPulse = rememberMixPulse(mixBlend = { effectiveBlend })
+            val effectiveTransitionWindow = remember(transitionWindow, isCrossfadeMode, isAutomixMode, durationMs, sliderCrossfadeSec) {
+                when {
+                    isAutomixMode && transitionWindow != null && transitionWindow!!.end > transitionWindow!!.start ->
+                        transitionWindow!!.start..transitionWindow!!.end
+                    isAutomixMode && durationMs > 0L -> {
+                        val startFrac = ((durationMs - 8000L).toFloat() / durationMs).coerceIn(0f, 1f)
+                        startFrac..1f
+                    }
+                    isCrossfadeMode && durationMs > 0L && sliderCrossfadeSec > 0 -> {
+                        val crossfadeMs = sliderCrossfadeSec * 1000L
+                        val startFrac = ((durationMs - crossfadeMs).toFloat() / durationMs).coerceIn(0f, 1f)
+                        startFrac..1f
+                    }
+                    else -> null
+                }
+            }
+            val effectiveMixing = (mixing || isCrossfadingNow) && !scrubbing
             val sliderStyle by AppSettings.sliderStyle.collectAsStateWithLifecycle()
             val squigglySlider by AppSettings.squigglySlider.collectAsStateWithLifecycle()
-
-            // Derive accent color from current song's artwork palette.
-            // Pick the most saturated/vivid of the 4 mesh colors, brightened for
-            // legibility on the dark player background, and animate it on song change.
-            val rawAccent = remember(meshColors) {
-                meshColors.colors.maxByOrNull { color ->
-                    val hsl = FloatArray(3)
-                    androidx.core.graphics.ColorUtils.colorToHSL(color.toArgb(), hsl)
-                    // Score by saturation * sqrt-population proxy (saturation only here)
-                    hsl[1]
-                } ?: meshColors.colors.firstOrNull() ?: Color.White
-            }
-            // Ensure it is bright enough on the dark backdrop
-            val tunedAccent = remember(rawAccent) {
-                val hsl = FloatArray(3)
-                androidx.core.graphics.ColorUtils.colorToHSL(rawAccent.toArgb(), hsl)
-                hsl[1] = hsl[1].coerceAtLeast(0.55f)
-                hsl[2] = hsl[2].coerceIn(0.65f, 0.90f)
-                Color(androidx.core.graphics.ColorUtils.HSLToColor(hsl))
-            }
-            val sliderActiveColor by animateColorAsState(
-                targetValue = tunedAccent,
-                animationSpec = tween(durationMillis = 800),
-                label = "sliderColor",
-            )
-            val sliderInactiveColor = sliderActiveColor.copy(alpha = 0.28f)
+            val ink = sliderInk()
 
             val artworkSliderColors = SliderDefaults.colors(
                 activeTrackColor = sliderActiveColor,
@@ -3183,6 +3426,7 @@ fun NowPlayingScreen(
                         isPlaying = isPlaying,
                         colors = artworkSliderColors,
                         modifier = Modifier.fillMaxWidth(),
+                        transitionWindow = if (!scrubbing) effectiveTransitionWindow else null,
                     )
                 }
                 sliderStyle == SliderStyle.WAVY -> {
@@ -3202,6 +3446,7 @@ fun NowPlayingScreen(
                         isPlaying = isPlaying,
                         colors = artworkSliderColors,
                         modifier = Modifier.fillMaxWidth(),
+                        transitionWindow = if (!scrubbing) effectiveTransitionWindow else null,
                     )
                 }
                 sliderStyle == SliderStyle.SLIM -> {
@@ -3218,15 +3463,15 @@ fun NowPlayingScreen(
                             onSeekFraction(scrubValue)
                             scrubbing = false
                         },
-                        mixing = mixing && !scrubbing,
+                        mixing = effectiveMixing,
+                        mixPulse = if (!scrubbing) mixPulse else null,
                         idleHeight = 2.dp,
                         activeHeight = 4.dp,
-                        activeColor = sliderActiveColor,
-                        inactiveColor = sliderInactiveColor,
-                        markerColor = sliderActiveColor.copy(alpha = 0.70f),
-                        transitionWindow = transitionWindow
-                            ?.takeIf { !scrubbing && it.end > it.start }
-                            ?.let { it.start..it.end },
+                        vibrant = ink != null,
+                        activeColor = ink?.active ?: sliderActiveColor,
+                        inactiveColor = ink?.inactive ?: sliderInactiveColor,
+                        markerColor = ink?.marker ?: sliderActiveColor.copy(alpha = 0.70f),
+                        transitionWindow = if (!scrubbing) effectiveTransitionWindow else null,
                     )
                 }
                 sliderStyle == SliderStyle.MATERIAL -> {
@@ -3249,9 +3494,7 @@ fun NowPlayingScreen(
                                 sliderState = sliderState,
                                 colors = artworkSliderColors,
                                 bufferedValue = bufferedFraction,
-                                transitionWindow = transitionWindow
-                                    ?.takeIf { !scrubbing && it.end > it.start }
-                                    ?.let { it.start..it.end },
+                                transitionWindow = if (!scrubbing) effectiveTransitionWindow else null,
                                 transitionMarkerColor = sliderActiveColor.copy(alpha = 0.70f),
                             )
                         },
@@ -3274,6 +3517,7 @@ fun NowPlayingScreen(
                         isPlaying = isPlaying,
                         colors = artworkSliderColors,
                         modifier = Modifier.fillMaxWidth(),
+                        transitionWindow = if (!scrubbing) effectiveTransitionWindow else null,
                     )
                 }
                 sliderStyle == SliderStyle.GRADIENT_FLOW -> {
@@ -3293,6 +3537,7 @@ fun NowPlayingScreen(
                         isPlaying = isPlaying,
                         colors = artworkSliderColors,
                         modifier = Modifier.fillMaxWidth(),
+                        transitionWindow = if (!scrubbing) effectiveTransitionWindow else null,
                     )
                 }
                 sliderStyle == SliderStyle.COSMIC -> {
@@ -3312,6 +3557,7 @@ fun NowPlayingScreen(
                         isPlaying = isPlaying,
                         colors = artworkSliderColors,
                         modifier = Modifier.fillMaxWidth(),
+                        transitionWindow = if (!scrubbing) effectiveTransitionWindow else null,
                     )
                 }
                 sliderStyle == SliderStyle.LIQUID_LAVA -> {
@@ -3331,6 +3577,7 @@ fun NowPlayingScreen(
                         isPlaying = isPlaying,
                         colors = artworkSliderColors,
                         modifier = Modifier.fillMaxWidth(),
+                        transitionWindow = if (!scrubbing) effectiveTransitionWindow else null,
                     )
                 }
                 sliderStyle == SliderStyle.AUDIO_BARS -> {
@@ -3350,6 +3597,7 @@ fun NowPlayingScreen(
                         isPlaying = isPlaying,
                         colors = artworkSliderColors,
                         modifier = Modifier.fillMaxWidth(),
+                        transitionWindow = if (!scrubbing) effectiveTransitionWindow else null,
                     )
                 }
                 sliderStyle == SliderStyle.RETRO_LED -> {
@@ -3369,6 +3617,7 @@ fun NowPlayingScreen(
                         isPlaying = isPlaying,
                         colors = artworkSliderColors,
                         modifier = Modifier.fillMaxWidth(),
+                        transitionWindow = if (!scrubbing) effectiveTransitionWindow else null,
                     )
                 }
                 sliderStyle == SliderStyle.VINYL_GROOVE -> {
@@ -3388,6 +3637,7 @@ fun NowPlayingScreen(
                         isPlaying = isPlaying,
                         colors = artworkSliderColors,
                         modifier = Modifier.fillMaxWidth(),
+                        transitionWindow = if (!scrubbing) effectiveTransitionWindow else null,
                     )
                 }
                 sliderStyle == SliderStyle.CYBER_BEAM -> {
@@ -3407,6 +3657,7 @@ fun NowPlayingScreen(
                         isPlaying = isPlaying,
                         colors = artworkSliderColors,
                         modifier = Modifier.fillMaxWidth(),
+                        transitionWindow = if (!scrubbing) effectiveTransitionWindow else null,
                     )
                 }
                 else -> {
@@ -3423,13 +3674,13 @@ fun NowPlayingScreen(
                             onSeekFraction(scrubValue)
                             scrubbing = false
                         },
-                        mixing = mixing && !scrubbing,
-                        activeColor = sliderActiveColor,
-                        inactiveColor = sliderInactiveColor,
-                        markerColor = sliderActiveColor.copy(alpha = 0.70f),
-                        transitionWindow = transitionWindow
-                            ?.takeIf { !scrubbing && it.end > it.start }
-                            ?.let { it.start..it.end },
+                        mixing = effectiveMixing,
+                        mixPulse = if (!scrubbing) mixPulse else null,
+                        vibrant = ink != null,
+                        activeColor = ink?.active ?: sliderActiveColor,
+                        inactiveColor = ink?.inactive ?: sliderInactiveColor,
+                        markerColor = ink?.marker ?: sliderActiveColor.copy(alpha = 0.70f),
+                        transitionWindow = if (!scrubbing) effectiveTransitionWindow else null,
                     )
                 }
             }
@@ -3453,6 +3704,8 @@ fun NowPlayingScreen(
             // possibly say "loading" again a moment later.
             val racingLossless by NerdStats.racingLossless.collectAsStateWithLifecycle()
             val stillRacing = song.videoId in racingLossless
+            val chrome = LocalPlayerChrome.current
+            val timeColor = if (chrome) brightRowInk() else chromeWhite(0.55f)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -3461,18 +3714,20 @@ fun NowPlayingScreen(
                     .offset(y = (-9).dp),
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(if (chrome) Modifier.brightRowChrome(true) else Modifier.additiveChrome(chrome)),
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
                         text = formatTime((shown * durationMs).toLong()),
                         style = MaterialTheme.typography.labelMedium,
-                        color = Color.White.copy(alpha = 0.55f),
+                        color = timeColor,
                     )
                     Text(
                         text = "-" + formatTime(durationMs - (shown * durationMs).toLong()),
                         style = MaterialTheme.typography.labelMedium,
-                        color = Color.White.copy(alpha = 0.55f),
+                        color = timeColor,
                     )
                 }
                 // Pinned to the box's own center rather than squeezed into the
@@ -3480,16 +3735,50 @@ fun NowPlayingScreen(
                 // a digit's worth every time a minute rolls over, which was
                 // dragging this along with it every tick. The screen's center
                 // doesn't move.
-                LosslessOrStats(
-                    isLoading = isLoading && !isTrackOffline,
-                    stillRacing = stillRacing,
-                    losslessRequested = losslessRequested,
-                    nerdStats = nerdStats,
-                    onClick = { showAudioPipeline = true },
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .padding(horizontal = 8.dp),
-                )
+                // When an Automix transition is actively mixing, pulse the Mixing text label (matching BitChord)
+                // Clicking it opens the dual-waveform MixViewPopup card
+                val mixingShown = mixPulse.cover > 0f || mixing || isCrossfadingNow
+                if (mixingShown) {
+                    val badgeTransitionStyle by AppSettings.transitionStyle.collectAsStateWithLifecycle()
+                    val isCrossfadeBadge = badgeTransitionStyle == AppSettings.TransitionStyle.CROSSFADE
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .graphicsLayer {
+                                val pulseAlpha = if (isCrossfadeBadge) 1f else (mixPulse.cover * mixPulse.alpha(1f, restShare = 0.45f)).coerceIn(0.2f, 1f)
+                                alpha = pulseAlpha
+                            }
+                            .clickable(
+                                indication = null,
+                                interactionSource = remember { MutableInteractionSource() },
+                            ) {
+                                if (!isCrossfadeBadge) MixViewRequest.open = true
+                            },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        if (isCrossfadeBadge) {
+                            AnimatedCrossfadeBadgeIcon(modifier = Modifier.size(20.dp))
+                        } else {
+                            AnimatedAutoMixBadgeIcon(modifier = Modifier.size(19.dp))
+                        }
+                        ShimmerText(
+                            text = if (isCrossfadeBadge) "Crossfading" else stringResource(R.string.automix_mixing),
+                            level = QualityLevel.LOSSLESS,
+                        )
+                    }
+                } else {
+                    LosslessOrStats(
+                        isLoading = isLoading && !isTrackOffline,
+                        stillRacing = stillRacing,
+                        losslessRequested = losslessRequested,
+                        nerdStats = nerdStats,
+                        onClick = { showAudioPipeline = true },
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(horizontal = 8.dp),
+                    )
+                }
             }
 
             if (showQualityInfoDialog) {
@@ -3654,7 +3943,7 @@ fun NowPlayingScreen(
                             if (nerdStats?.isSearchingBetterQuality == true) {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text("Quality Status", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
-                                    Text("Searching for better quality…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                                    Text("Searching for better qualityâ€¦", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                             nerdStats?.qualityNotice?.let { notice ->
@@ -3683,7 +3972,7 @@ fun NowPlayingScreen(
                                         .padding(horizontal = 10.dp, vertical = 8.dp),
                                 ) {
                                     Text(
-                                        text = "ℹ️ YouTube Music max stream is 326 kbps Opus/AAC. To stream 1411 kbps FLAC, configure a Lossless Module in Settings > Sources or play local .flac audio.",
+                                        text = "â„¹ï¸ YouTube Music max stream is 326 kbps Opus/AAC. To stream 1411 kbps FLAC, configure a Lossless Module in Settings > Sources or play local .flac audio.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -3714,33 +4003,58 @@ fun NowPlayingScreen(
             // which sit close enough together to read as one. Both of its own
             // gaps take half the spread, so on a tall screen it holds the
             // centre rather than drifting up under the seek bar.
-            Spacer(Modifier.height(14.dp + (if (lyricsOpen) 0.dp else controlSpread / 2)))
+            Spacer(Modifier.height(if (lyricsOpen || queueOpen) 4.dp else 10.dp + controlSpread / 2))
 
             // ---- Transport ----
+            val prevEnabled by remember(hasPrevious) {
+                derivedStateOf { hasPrevious || positionProvider() > BACK_RESTARTS_AFTER_MS }
+            }
+            val previousMotion = rememberPlayerSkipMotion(active = prevEnabled)
+            val nextMotion = rememberPlayerSkipMotion(active = hasNext)
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
+                horizontalArrangement = Arrangement.SpaceAround,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TransportGlyph(
-                    icon = Icons.Rounded.FastRewind,
-                    contentDescription = "Previous",
-                    size = 46.dp,
-                    onClick = {
-                        onLyricsInteraction()
-                        onPrevious()
-                    },
-                    // Lit whenever back has something to do — either a track to
-                    // step to, or enough elapsed for it to restart this one.
-                    enabled = hasPrevious || positionMs > BACK_RESTARTS_AFTER_MS,
-                    haptic = Haptic.SkipPrevious,
-                )
+                val prevInteraction = remember { MutableInteractionSource() }
+                Box(
+                    modifier = Modifier
+                        .size(53.dp)
+                        .playerSkipPressCircle(
+                            motion = previousMotion,
+                            interactionSource = prevInteraction,
+                            enabled = prevEnabled,
+                            tint = Color.White,
+                            glyphSize = 53.dp,
+                            diameter = 60.dp,
+                        )
+                        .clickable(
+                            interactionSource = prevInteraction,
+                            indication = null,
+                            enabled = prevEnabled,
+                        ) {
+                            haptics.play(Haptic.SkipPrevious)
+                            previousMotion.onTap()
+                            onLyricsInteraction()
+                            onPrevious()
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    PlayerSkipGlyph(
+                        motion = previousMotion,
+                        contentDescription = "Previous",
+                        tint = Color.White.copy(alpha = if (prevEnabled) 1f else 0.35f),
+                        modifier = Modifier
+                            .size(53.dp)
+                            .graphicsLayer { scaleY = 0.85f },
+                        previous = true,
+                    )
+                }
                 // While the stream URL resolves and buffers, the play glyph
                 // would be a lie — show progress instead.
                 if (isLoading && !isPlaying) {
-                    // Same footprint as TransportGlyph(62.dp) — a smaller box
-                    // here would shunt everything below it on every load.
-                    Box(Modifier.size(74.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.width(92.dp).height(78.dp), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(
                             color = Color.White,
                             strokeWidth = 3.dp,
@@ -3748,28 +4062,64 @@ fun NowPlayingScreen(
                         )
                     }
                 } else {
-                    TransportGlyph(
-                        icon = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = if (isPlaying) "Pause" else "Play",
-                        size = 62.dp,
-                        onClick = {
+                    val playInteraction = remember { MutableInteractionSource() }
+                    Box(
+                        modifier = Modifier
+                            .width(92.dp)
+                            .height(78.dp)
+                            .clip(CircleShape)
+                            .clickable(
+                                interactionSource = playInteraction,
+                                indication = null,
+                            ) {
+                                haptics.play(if (isPlaying) Haptic.Pause else Haptic.Resume)
+                                onLyricsInteraction()
+                                onPlayPause()
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painter = painterResource(if (isPlaying) R.drawable.ic_player_pause else R.drawable.ic_player_play),
+                            contentDescription = if (isPlaying) "Pause" else "Play",
+                            tint = Color.White,
+                            modifier = Modifier.size(74.dp),
+                        )
+                    }
+                }
+                val nextInteraction = remember { MutableInteractionSource() }
+                Box(
+                    modifier = Modifier
+                        .size(53.dp)
+                        .playerSkipPressCircle(
+                            motion = nextMotion,
+                            interactionSource = nextInteraction,
+                            enabled = hasNext,
+                            tint = Color.White,
+                            glyphSize = 53.dp,
+                            diameter = 60.dp,
+                        )
+                        .clickable(
+                            interactionSource = nextInteraction,
+                            indication = null,
+                            enabled = hasNext,
+                        ) {
+                            haptics.play(Haptic.SkipNext)
+                            nextMotion.onTap()
                             onLyricsInteraction()
-                            onPlayPause()
+                            onNext()
                         },
-                        haptic = if (isPlaying) Haptic.Pause else Haptic.Resume,
+                    contentAlignment = Alignment.Center,
+                ) {
+                    PlayerSkipGlyph(
+                        motion = nextMotion,
+                        contentDescription = "Next",
+                        tint = Color.White.copy(alpha = if (hasNext) 1f else 0.35f),
+                        modifier = Modifier
+                            .size(53.dp)
+                            .graphicsLayer { scaleY = 0.85f },
+                        previous = false,
                     )
                 }
-                TransportGlyph(
-                    icon = Icons.Rounded.FastForward,
-                    contentDescription = "Next",
-                    size = 46.dp,
-                    onClick = {
-                        onLyricsInteraction()
-                        onNext()
-                    },
-                    enabled = hasNext,
-                    haptic = Haptic.SkipNext,
-                )
             }
 
             // Hidden entirely rather than just faded out — with the setting
@@ -3777,9 +4127,9 @@ fun NowPlayingScreen(
             // the toggle row below it close the gap instead of leaving a
             // blank strip where the volume bar used to be.
             if (hideVolumeBar) {
-                Spacer(Modifier.height(24.dp + controlSpread / 2))
+                Spacer(Modifier.height(if (lyricsOpen || queueOpen) 8.dp else 16.dp + controlSpread / 2))
             } else {
-                Spacer(Modifier.height(18.dp + controlSpread / 2))
+                Spacer(Modifier.height(if (lyricsOpen || queueOpen) 6.dp else 12.dp + controlSpread / 2))
 
                 // ---- Volume ----
                 Box(
@@ -3793,8 +4143,8 @@ fun NowPlayingScreen(
                         Icon(
                             DhvaniIcons.VolumeLow,
                             contentDescription = null,
-                            tint = Color.White.copy(alpha = 0.5f),
-                            modifier = Modifier.size(20.dp),
+                            tint = if (LocalPlayerChrome.current) brightRowInk() else chromeWhite(0.5f),
+                            modifier = Modifier.size(20.dp).brightRowChrome(LocalPlayerChrome.current),
                         )
                         Spacer(Modifier.width(10.dp))
                         ThinSlider(
@@ -3803,11 +4153,13 @@ fun NowPlayingScreen(
                             showOverdriveNotch = false,
                             onValueChange = {
                                 volumeDragging = true
+                                lastUserVolumeSetMs = android.os.SystemClock.elapsedRealtime()
                                 showVolumePercent = true
                                 volumeHideJob?.cancel()
                                 val clamped = it.coerceIn(0f, 1f)
                                 scope.launch { volume.snapTo(clamped) }
-                                val targetSysVol = (clamped * maxVolume).roundToInt().coerceIn(0, maxVolume)
+                                val curved = Math.pow(clamped.toDouble(), 0.65).toFloat()
+                                val targetSysVol = (curved * maxVolume).roundToInt().coerceIn(0, maxVolume)
                                 if (targetSysVol != lastSetSysVolume) {
                                     lastSetSysVolume = targetSysVol
                                     audioManager?.setStreamVolume(
@@ -3819,6 +4171,7 @@ fun NowPlayingScreen(
                             },
                             onValueChangeFinished = {
                                 volumeDragging = false
+                                lastUserVolumeSetMs = android.os.SystemClock.elapsedRealtime()
                                 volumeHideJob?.cancel()
                                 volumeHideJob = scope.launch {
                                     delay(1600)
@@ -3827,14 +4180,17 @@ fun NowPlayingScreen(
                             },
                             idleHeight = 6.dp,
                             activeHeight = 10.dp,
+                            vibrant = ink != null,
+                            activeColor = ink?.active ?: sliderActiveColor,
+                            inactiveColor = ink?.inactive ?: sliderInactiveColor,
                             modifier = Modifier.weight(1f),
                         )
                         Spacer(Modifier.width(10.dp))
                         Icon(
                             DhvaniIcons.VolumeHigh,
                             contentDescription = null,
-                            tint = Color.White.copy(alpha = 0.5f),
-                            modifier = Modifier.size(20.dp),
+                            tint = if (LocalPlayerChrome.current) brightRowInk() else chromeWhite(0.5f),
+                            modifier = Modifier.size(20.dp).brightRowChrome(LocalPlayerChrome.current),
                         )
                     }
 
@@ -3869,120 +4225,56 @@ fun NowPlayingScreen(
                     }
                 }
 
-                Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.height(10.dp))
             }
 
-            // ---- Bottom Bar: Lyrics · [Pill Capsule] · Queue ----
+            // ---- Bottom Bar: Lyrics • [AirPlay / Queue Modes] • Queue ----
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                val displayDevice = if (outputStatus.deviceName.isNotBlank() &&
-                    !outputStatus.deviceName.equals("System default", ignoreCase = true) &&
-                    !outputStatus.deviceName.equals(android.os.Build.MODEL, ignoreCase = true) &&
-                    !outputStatus.deviceName.equals("Phone Speaker", ignoreCase = true)
-                ) {
+                val displayDevice = if (outputStatus.isBluetooth && outputStatus.deviceName.isNotBlank()) {
                     outputStatus.deviceName
                 } else {
-                    AudioOutputStatus.getPhoneName(context)
+                    "This device"
                 }
-                val deviceIcon = AudioOutputStatus.iconFor(outputStatus.deviceCategory)
 
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
+                        .padding(horizontal = 32.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    // Left: Lyrics button - directly opens full screen lyrics
+                    // Left: Lyrics button (Apple Music Quote Bubble icon)
                     BottomGlyph(
-                        icon = DhvaniIcons.Lyrics,
+                        icon = DhvaniIcons.LyricsQuote,
                         contentDescription = "Lyrics",
+                        accentTint = if (lyricsOpen) sliderActiveColor else (if (LocalPlayerChrome.current) brightRowInk() else Color.White.copy(alpha = 0.65f)),
                         onClick = {
                             queueOpen = false
                             queueFullScreen = false
-                            if (!lyricsOpen || !lyricsFullScreen) {
-                                lyricsOpen = true
-                                lyricsFullScreen = true
-                            } else {
-                                lyricsOpen = false
-                                lyricsFullScreen = false
-                            }
+                            lyricsOpen = !lyricsOpen
+                            lyricsFullScreen = false
                         },
-                        highlighted = lyricsOpen && lyricsFullScreen,
-                        haptic = if (lyricsOpen && lyricsFullScreen) Haptic.Tap else Haptic.Expand,
+                        highlighted = lyricsOpen,
+                        haptic = if (lyricsOpen) Haptic.Tap else Haptic.Expand,
                     )
 
-                    // Center: Capsule Pill (Audio Pipeline & Party Mode or Shuffle/Repeat/AutoPlay in Queue)
-                    Surface(
-                        shape = CircleShape,
-                        color = Color.White.copy(alpha = 0.13f),
-                        border = BorderStroke(0.85.dp, Color.White.copy(alpha = 0.16f)),
-                        modifier = Modifier.height(48.dp),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center,
-                            modifier = Modifier.padding(horizontal = 6.dp),
-                        ) {
-                            if (!queueOpen) {
-                                // Normal Mode: [ 🎧 | 👤 ]
-                                PillSegment(
-                                    icon = deviceIcon,
-                                    contentDescription = "Media Output: $displayDevice",
-                                    onClick = openMediaOutput,
-                                    haptic = Haptic.Tap,
-                                )
-                                PillDivider()
-                                PillSegment(
-                                    icon = Icons.Rounded.Group,
-                                    contentDescription = "Listen Together",
-                                    onClick = { onListenTogether?.invoke() },
-                                    haptic = Haptic.Tap,
-                                )
-                            } else {
-                                // Queue Mode: [ 🔀 | 🔁 | ♾️ ]
-                                PillSegment(
-                                    icon = DhvaniIcons.Shuffle,
-                                    contentDescription = if (shuffleEnabled) "Shuffle on" else "Shuffle off",
-                                    onClick = onToggleShuffle,
-                                    highlighted = shuffleEnabled,
-                                    haptic = if (shuffleEnabled) Haptic.ToggleOff else Haptic.ToggleOn,
-                                )
-                                PillDivider()
-                                PillSegment(
-                                    icon = if (repeatMode == Player.REPEAT_MODE_ONE) null else DhvaniIcons.Repeat,
-                                    label = if (repeatMode == Player.REPEAT_MODE_ONE) "1" else null,
-                                    contentDescription = when (repeatMode) {
-                                        Player.REPEAT_MODE_ONE -> "Repeat one"
-                                        Player.REPEAT_MODE_ALL -> "Repeat all"
-                                        else -> "Repeat off"
-                                    },
-                                    onClick = onCycleRepeat,
-                                    highlighted = repeatMode != Player.REPEAT_MODE_OFF,
-                                    haptic = when (repeatMode) {
-                                        Player.REPEAT_MODE_OFF -> Haptic.ToggleOn
-                                        Player.REPEAT_MODE_ONE -> Haptic.ToggleOff
-                                        else -> Haptic.Select
-                                    },
-                                )
-                                PillDivider()
-                                PillSegment(
-                                    icon = DhvaniIcons.Infinity,
-                                    contentDescription = if (autoplayEnabled) "AutoPlay on" else "AutoPlay off",
-                                    onClick = onToggleAutoplay,
-                                    highlighted = autoplayEnabled,
-                                    haptic = if (autoplayEnabled) Haptic.ToggleOff else Haptic.ToggleOn,
-                                )
-                            }
-                        }
-                    }
-
-                    // Right: Queue button
+                    // Center: Audio Output icon follows the active output category.
                     BottomGlyph(
-                        icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                        icon = AudioOutputStatus.iconFor(outputStatus.deviceCategory),
+                        contentDescription = "Media Output: $displayDevice",
+                        accentTint = if (LocalPlayerChrome.current) brightRowInk() else Color.White.copy(alpha = 0.65f),
+                        onClick = openMediaOutput,
+                        haptic = Haptic.Tap,
+                    )
+
+                    // Right: Queue button (Apple Music List with bullets)
+                    BottomGlyph(
+                        icon = DhvaniIcons.Queue,
                         contentDescription = "Up next",
+                        accentTint = if (queueOpen) sliderActiveColor else (if (LocalPlayerChrome.current) brightRowInk() else Color.White.copy(alpha = 0.65f)),
                         onClick = {
                             lyricsOpen = false
                             lyricsFullScreen = false
@@ -3999,35 +4291,27 @@ fun NowPlayingScreen(
                     )
                 }
 
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(4.dp))
 
-                // Under bottom bar: Sleek transparent device output indicator (Spotify style, non-clickable)
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                ) {
-                    Icon(
-                        imageVector = deviceIcon,
-                        contentDescription = null,
-                        tint = if (outputStatus.isBluetooth) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.70f),
-                        modifier = Modifier.size(14.dp),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = displayDevice,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            letterSpacing = 0.2.sp,
-                        ),
-                        color = if (outputStatus.isBluetooth) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.75f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                // Under bottom bar: Sleek clean device output text (No icon, centered, matching BitChord 1:1)
+                val deviceChrome = LocalPlayerChrome.current
+                Text(
+                    text = displayDevice,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Normal,
+                        letterSpacing = 0.2.sp,
+                    ),
+                    color = if (outputStatus.isBluetooth) sliderActiveColor else (if (deviceChrome) brightRowInk() else Color.White.copy(alpha = 0.5f)),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .padding(vertical = 2.dp)
+                        .brightRowChrome(deviceChrome && !outputStatus.isBluetooth),
+                )
             }
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(6.dp))
             }
             }
             }
@@ -5783,6 +6067,7 @@ private fun LyricsPanel(
     positionMs: Long,
     isPlaying: Boolean,
     onSeekToLine: (Long) -> Unit,
+    lyricsUnavailable: Boolean = false,
     lyricsOffsetMs: Long = 0L,
     onUserInteraction: () -> Unit = {},
     onLineLongClick: ((LyricLine) -> Unit)? = null,
@@ -5818,7 +6103,8 @@ private fun LyricsPanel(
             emptyList()
         }
     }
-    val clock = rememberLyricClock(positionMs, isPlaying, if (isPlain) 0L else lyricsOffsetMs)
+    val livePositionMs = LocalPlaybackPositionMs.current().let { if (it > 0L) it else positionMs }
+    val clock = rememberLyricClock(livePositionMs, isPlaying, if (isPlain) 0L else lyricsOffsetMs)
 
     // Which line is playing right now: the last one whose stamp has passed.
     val activeLine by remember(effectiveLines, clock, isPlain) {
@@ -5909,7 +6195,7 @@ private fun LyricsPanel(
             val itemInfo = listState.layoutInfo.visibleItemsInfo
                 .firstOrNull { it.index == activeLine }
             val itemHeight = itemInfo?.size ?: (viewport / 8)
-            val centerOffset = (viewport / 2) - (itemHeight / 2)
+            val centerOffset = (viewport / 5).coerceAtLeast(0)
             if (!placed) {
                 listState.scrollToItem(activeLine, -centerOffset)
                 placed = true
@@ -5920,12 +6206,16 @@ private fun LyricsPanel(
     }
 
     if (effectiveLines.isEmpty()) {
-        Box(modifier, contentAlignment = Alignment.Center) {
-            Text(
-                text = "No lyrics for this track",
-                style = MaterialTheme.typography.titleMedium,
-                color = Color.White.copy(alpha = 0.6f),
-            )
+        if (!lyricsUnavailable) {
+            LyricsLoadingSkeleton(modifier = modifier)
+        } else {
+            Box(modifier, contentAlignment = Alignment.Center) {
+                Text(
+                    text = "No lyrics for this track",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Color.White.copy(alpha = 0.6f),
+                )
+            }
         }
         return
     }
@@ -6715,6 +7005,7 @@ private fun CurrentLyricLine(
     durationMs: Long,
     lyricsOffsetMs: Long = 0L,
     onClick: () -> Unit,
+    accentColor: Color = Color.White,
     modifier: Modifier = Modifier,
 ) {
     val displayLines = remember(lines) { lines.withKaraokeSyllables() }
@@ -6730,14 +7021,14 @@ private fun CurrentLyricLine(
             Icon(
                 imageVector = DhvaniIcons.MusicNote,
                 contentDescription = null,
-                tint = Color.White.copy(alpha = 0.7f),
+                tint = accentColor.copy(alpha = 0.90f),
                 modifier = Modifier.size(16.dp),
             )
             Spacer(Modifier.width(6.dp))
             Text(
                 text = "Plain Lyrics • Tap to view",
                 style = MaterialTheme.typography.titleMedium,
-                color = Color.White.copy(alpha = 0.85f),
+                color = accentColor.copy(alpha = 0.95f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -6746,7 +7037,8 @@ private fun CurrentLyricLine(
     }
 
     val lyricsAnimationStyle by AppSettings.lyricsAnimationStyle.collectAsStateWithLifecycle()
-    val clock = rememberLyricClock(positionMs, isPlaying, lyricsOffsetMs)
+    val livePositionMs = LocalPlaybackPositionMs.current().let { if (it > 0L) it else positionMs }
+    val clock = rememberLyricClock(livePositionMs, isPlaying, lyricsOffsetMs)
 
     val index by remember(displayLines, clock) {
         derivedStateOf { displayLines.indexOfLast { it.timeMs <= clock.longValue } }
@@ -6800,7 +7092,7 @@ private fun CurrentLyricLine(
             Icon(
                 imageVector = DhvaniIcons.MusicNote,
                 contentDescription = null,
-                tint = Color.White,
+                tint = accentColor.copy(alpha = 0.90f),
                 modifier = Modifier.size(16.dp),
             )
             Spacer(Modifier.width(6.dp))
@@ -6808,6 +7100,7 @@ private fun CurrentLyricLine(
 
         val lyric = current
         val romanText = lyric?.romanizedText?.takeIf { it.isNotBlank() }
+        val stripStyle = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp)
 
         Column(
             modifier = Modifier.weight(1f, fill = false),
@@ -6819,7 +7112,7 @@ private fun CurrentLyricLine(
                         TypewriterLyricLine(
                             line = lyric,
                             clock = clock,
-                            style = MaterialTheme.typography.titleMedium,
+                            style = stripStyle,
                             dimAlpha = UNSUNG_ALPHA_STRIP,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -6831,7 +7124,7 @@ private fun CurrentLyricLine(
                         NeonLyricLine(
                             line = lyric,
                             clock = clock,
-                            style = MaterialTheme.typography.titleMedium,
+                            style = stripStyle,
                             dimAlpha = UNSUNG_ALPHA_STRIP,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -6844,7 +7137,7 @@ private fun CurrentLyricLine(
                         GlitchLyricLine(
                             line = lyric,
                             clock = clock,
-                            style = MaterialTheme.typography.titleMedium,
+                            style = stripStyle,
                             dimAlpha = UNSUNG_ALPHA_STRIP,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -6857,7 +7150,7 @@ private fun CurrentLyricLine(
                         LiquidLyricLine(
                             line = lyric,
                             clock = clock,
-                            style = MaterialTheme.typography.titleMedium,
+                            style = stripStyle,
                             dimAlpha = UNSUNG_ALPHA_STRIP,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -6870,7 +7163,7 @@ private fun CurrentLyricLine(
                         AuroraLyricLine(
                             line = lyric,
                             clock = clock,
-                            style = MaterialTheme.typography.titleMedium,
+                            style = stripStyle,
                             dimAlpha = UNSUNG_ALPHA_STRIP,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -6883,7 +7176,7 @@ private fun CurrentLyricLine(
                         EmberLyricLine(
                             line = lyric,
                             clock = clock,
-                            style = MaterialTheme.typography.titleMedium,
+                            style = stripStyle,
                             dimAlpha = UNSUNG_ALPHA_STRIP,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -6896,7 +7189,7 @@ private fun CurrentLyricLine(
                         ChromeLyricLine(
                             line = lyric,
                             clock = clock,
-                            style = MaterialTheme.typography.titleMedium,
+                            style = stripStyle,
                             dimAlpha = UNSUNG_ALPHA_STRIP,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -6909,7 +7202,7 @@ private fun CurrentLyricLine(
                         CrtMatrixLyricLine(
                             line = lyric,
                             clock = clock,
-                            style = MaterialTheme.typography.titleMedium,
+                            style = stripStyle,
                             dimAlpha = UNSUNG_ALPHA_STRIP,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -6922,7 +7215,7 @@ private fun CurrentLyricLine(
                         WaveLyricLine(
                             line = lyric,
                             clock = clock,
-                            style = MaterialTheme.typography.titleMedium,
+                            style = stripStyle,
                             dimAlpha = UNSUNG_ALPHA_STRIP,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -6935,7 +7228,7 @@ private fun CurrentLyricLine(
                         SmokeSignalLyricLine(
                             line = lyric,
                             clock = clock,
-                            style = MaterialTheme.typography.titleMedium,
+                            style = stripStyle,
                             dimAlpha = UNSUNG_ALPHA_STRIP,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -6948,7 +7241,7 @@ private fun CurrentLyricLine(
                         EqualizerLyricLine(
                             line = lyric,
                             clock = clock,
-                            style = MaterialTheme.typography.titleMedium,
+                            style = stripStyle,
                             dimAlpha = UNSUNG_ALPHA_STRIP,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -6961,7 +7254,7 @@ private fun CurrentLyricLine(
                         GhostwriteLyricLine(
                             line = lyric,
                             clock = clock,
-                            style = MaterialTheme.typography.titleMedium,
+                            style = stripStyle,
                             dimAlpha = UNSUNG_ALPHA_STRIP,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -6974,7 +7267,7 @@ private fun CurrentLyricLine(
                         SweptLyricLine(
                             line = lyric,
                             clock = clock,
-                            style = MaterialTheme.typography.titleMedium,
+                            style = stripStyle,
                             dimAlpha = UNSUNG_ALPHA_STRIP,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -6987,8 +7280,8 @@ private fun CurrentLyricLine(
             } else {
                 Text(
                     text = text,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = Color.White,
+                    style = stripStyle,
+                    color = accentColor.copy(alpha = 0.95f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier,
@@ -7002,7 +7295,7 @@ private fun CurrentLyricLine(
                         fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
                         fontWeight = androidx.compose.ui.text.font.FontWeight.Normal,
                     ),
-                    color = Color.White.copy(alpha = 0.75f),
+                    color = accentColor.copy(alpha = 0.75f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 1.dp),
@@ -7014,7 +7307,7 @@ private fun CurrentLyricLine(
         Icon(
             imageVector = DhvaniIcons.ChevronRight,
             contentDescription = null,
-            tint = Color.White.copy(alpha = 0.5f),
+            tint = accentColor.copy(alpha = 0.65f),
             modifier = Modifier.size(14.dp),
         )
     }
@@ -7047,6 +7340,69 @@ private fun LyricsUnavailableLine(trackKey: Any, modifier: Modifier = Modifier) 
             .padding(vertical = 4.dp)
             .graphicsLayer { this.alpha = alpha },
     )
+}
+
+@Composable
+private fun LyricsLoadingSkeleton(modifier: Modifier = Modifier) {
+    val transition = rememberInfiniteTransition(label = "lyricsSkeletonShimmer")
+    val shimmerProgress by transition.animateFloat(
+        initialValue = -0.5f,
+        targetValue = 1.5f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1400, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "lyricsSkeletonProgress",
+    )
+    val baseColor = Color.White.copy(alpha = 0.12f)
+    val highlightColor = Color.White.copy(alpha = 0.28f)
+    val shimmerBrush = Brush.linearGradient(
+        colors = listOf(baseColor, highlightColor, baseColor),
+        start = Offset(shimmerProgress * 800f - 300f, 0f),
+        end = Offset(shimmerProgress * 800f + 300f, 120f),
+    )
+    val groups = remember {
+        listOf(
+            listOf(0.88f, 0.52f),
+            listOf(0.82f, 0.90f, 0.40f),
+            listOf(0.65f),
+            listOf(0.86f, 0.68f),
+            listOf(0.80f, 0.87f, 0.36f),
+            listOf(0.74f, 0.58f),
+            listOf(0.85f, 0.48f),
+        )
+    }
+    Column(
+        modifier = modifier
+            .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+            .drawWithContent {
+                drawContent()
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0.0f to Color.Black,
+                        0.90f to Color.Black,
+                        1.0f to Color.Transparent,
+                    ),
+                    blendMode = BlendMode.DstIn,
+                )
+            }
+            .padding(horizontal = 16.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(26.dp),
+    ) {
+        groups.forEach { widths ->
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                widths.forEach { fraction ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(fraction)
+                            .height(22.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(shimmerBrush),
+                    )
+                }
+            }
+        }
+    }
 }
 
 /** Stands in for [CurrentLyricLine] while a lookup is still in flight. */
@@ -7119,6 +7475,67 @@ private fun CircleGlyph(
 }
 
 /**
+ * Conveyor Skip Transport Glyph with BitChord 1:1 Apple-grade morphing motion and press halo.
+ */
+@Composable
+private fun SkipTransportGlyph(
+    motion: PlayerSkipMotion,
+    contentDescription: String,
+    size: androidx.compose.ui.unit.Dp = 53.dp,
+    touchSize: androidx.compose.ui.unit.Dp = 53.dp,
+    heightScale: Float = 0.85f,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    previous: Boolean = false,
+    haptic: Haptic = if (previous) Haptic.SkipPrevious else Haptic.SkipNext,
+) {
+    val haptics = rememberHaptics()
+    val interactionSource = remember { MutableInteractionSource() }
+    val playerButtonsStyle by AppSettings.playerButtonsStyle.collectAsStateWithLifecycle()
+    val baseColor = when (playerButtonsStyle) {
+        PlayerButtonsStyle.PRIMARY -> MaterialTheme.colorScheme.primary
+        PlayerButtonsStyle.TERTIARY -> MaterialTheme.colorScheme.tertiary
+        PlayerButtonsStyle.DEFAULT -> Color.White
+    }
+    val alpha by animateFloatAsState(
+        targetValue = if (enabled) 1f else 0.3f,
+        label = "skipAlpha",
+    )
+    Box(
+        modifier = Modifier
+            .size(touchSize)
+            .playerSkipPressCircle(
+                motion = motion,
+                interactionSource = interactionSource,
+                enabled = enabled,
+                tint = baseColor.copy(alpha = alpha),
+                glyphSize = size,
+                diameter = 76.dp,
+            )
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                enabled = enabled,
+            ) {
+                haptics.play(haptic)
+                motion.onTap()
+                onClick()
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        PlayerSkipGlyph(
+            motion = motion,
+            contentDescription = contentDescription,
+            tint = baseColor.copy(alpha = alpha),
+            modifier = Modifier
+                .size(size)
+                .then(if (heightScale != 1f) Modifier.graphicsLayer { scaleY = heightScale } else Modifier),
+            previous = previous,
+        )
+    }
+}
+
+/**
  * Transport / bottom glyphs. The circular clip belongs on the touch target,
  * never on the [Icon] — clipping the icon itself shaves the corners off wide
  * glyphs like fast-forward and the queue list.
@@ -7175,15 +7592,12 @@ private fun BottomGlyph(
     highlighted: Boolean = false,
     haptic: Haptic = Haptic.Tap,
     label: String? = null,
+    accentTint: Color = Color.White,
 ) {
     val haptics = rememberHaptics()
     Box(
         modifier = Modifier
             .size(44.dp)
-            .clip(CircleShape)
-            .background(
-                if (highlighted) Color.White.copy(alpha = 0.20f) else Color.Transparent,
-            )
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -7194,13 +7608,28 @@ private fun BottomGlyph(
             .semantics { this.contentDescription = contentDescription },
         contentAlignment = Alignment.Center,
     ) {
-        val tint = Color.White.copy(alpha = if (highlighted) 1f else 0.75f)
+        if (highlighted) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .background(accentTint.copy(alpha = 0.35f), shape = CircleShape),
+            )
+        }
+        val chrome = LocalPlayerChrome.current
+        val tint = if (highlighted) Color.White else if (chrome) brightRowInk() else accentTint.copy(alpha = 0.85f)
+        val iconChrome = Modifier.brightRowChrome(chrome && !highlighted)
+        val iconSize = when (icon) {
+            DhvaniIcons.AirPlay -> 22.dp
+            DhvaniIcons.LyricsQuote -> 24.dp
+            DhvaniIcons.Queue -> 24.dp
+            else -> 26.dp
+        }
         if (icon != null) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
                 tint = tint,
-                modifier = Modifier.size(26.dp),
+                modifier = Modifier.size(iconSize).then(iconChrome),
             )
         } else if (label != null) {
             Text(
@@ -7208,6 +7637,7 @@ private fun BottomGlyph(
                 color = tint,
                 fontSize = 19.sp,
                 fontWeight = FontWeight.Bold,
+                modifier = iconChrome,
             )
         }
     }
@@ -7222,22 +7652,26 @@ private fun PillSegment(
     highlighted: Boolean = false,
     label: String? = null,
     haptic: Haptic = Haptic.Tap,
+    width: Dp = 64.dp,
 ) {
     val haptics = rememberHaptics()
     Box(
         modifier = modifier
+            .width(width)
             .fillMaxHeight()
+            .background(
+                if (highlighted) Color.White.copy(alpha = 0.16f) else Color.Transparent,
+            )
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
             ) {
                 haptics.play(haptic)
                 onClick()
-            }
-            .padding(horizontal = 12.dp),
+            },
         contentAlignment = Alignment.Center,
     ) {
-        val tint = Color.White.copy(alpha = if (highlighted) 1f else 0.75f)
+        val tint = Color.White.copy(alpha = if (highlighted) 1f else 0.70f)
         if (icon != null) {
             Icon(
                 imageVector = icon,
@@ -7249,7 +7683,7 @@ private fun PillSegment(
             Text(
                 text = label,
                 color = tint,
-                fontSize = 16.sp,
+                fontSize = 17.sp,
                 fontWeight = FontWeight.Bold,
             )
         }
@@ -7261,8 +7695,8 @@ private fun PillDivider() {
     Box(
         modifier = Modifier
             .width(1.dp)
-            .height(22.dp)
-            .background(Color.White.copy(alpha = 0.20f))
+            .fillMaxHeight()
+            .background(Color.White.copy(alpha = 0.20f)),
     )
 }
 
@@ -7419,6 +7853,55 @@ private fun Modifier.fadingEdges(): Modifier = this
         )
     }
 
+/** Apple Music-style pill toggle for Queue modes (Shuffle, Repeat, AutoMix). */
+@Composable
+private fun QueueModePill(
+    icon: ImageVector?,
+    contentDescription: String,
+    onClick: () -> Unit,
+    highlighted: Boolean,
+    haptic: Haptic,
+    label: String? = null,
+    iconSize: androidx.compose.ui.unit.Dp = 20.dp,
+    modifier: Modifier = Modifier,
+) {
+    val haptics = rememberHaptics()
+    val bgColor = if (highlighted) Color.White.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.12f)
+    val contentColor = Color.White
+    Box(
+        modifier = modifier
+            .height(36.dp)
+            .clip(RoundedCornerShape(percent = 50))
+            .background(bgColor)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+            ) {
+                haptics.play(haptic)
+                onClick()
+            }
+            .semantics { this.contentDescription = contentDescription },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (icon != null) {
+            val isCustomSvg = icon == DhvaniIcons.AutoMix || icon == DhvaniIcons.Crossfade
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (isCustomSvg) Color.Unspecified else contentColor,
+                modifier = Modifier.size(if (isCustomSvg) 36.dp else iconSize),
+            )
+        } else if (label != null) {
+            Text(
+                text = label,
+                color = contentColor,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+    }
+}
+
 /** The live queue, in the player itself. */
 @Composable
 private fun InlineQueue(
@@ -7429,6 +7912,11 @@ private fun InlineQueue(
     onRemove: (Int) -> Unit,
     onMove: (Int, Int) -> Unit,
     onClear: () -> Unit,
+    shuffleEnabled: Boolean,
+    onToggleShuffle: () -> Unit,
+    repeatMode: Int,
+    onCycleRepeat: () -> Unit,
+    onToggleAutoplay: () -> Unit,
     onScrollDirection: ((Boolean) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -7519,24 +8007,129 @@ private fun InlineQueue(
     }
 
     Column(modifier.fillMaxWidth()) {
+        val songTransitionsEnabled by AppSettings.songTransitionsEnabled.collectAsStateWithLifecycle()
+        val transitionStyle by AppSettings.transitionStyle.collectAsStateWithLifecycle()
+        val crossfadeSeconds by AppSettings.crossfadeSeconds.collectAsStateWithLifecycle()
+
+        val transitionIcon = when {
+            !songTransitionsEnabled -> DhvaniIcons.AutoMix
+            transitionStyle == AppSettings.TransitionStyle.AUTOMIX -> DhvaniIcons.AutoMix
+            else -> DhvaniIcons.Crossfade
+        }
+        val transitionDesc = when {
+            !songTransitionsEnabled -> "Song transitions off"
+            transitionStyle == AppSettings.TransitionStyle.AUTOMIX -> "AutoMix on"
+            else -> "Crossfade on (${crossfadeSeconds}s)"
+        }
+
+        // Apple Music 4-button mode row: [ Shuffle ]  [ Repeat ]  [ AutoPlay (Infinity) ]  [ Song Transitions: AutoMix / Crossfade / Off ]
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            QueueModePill(
+                icon = DhvaniIcons.Shuffle,
+                contentDescription = if (shuffleEnabled) "Shuffle on" else "Shuffle off",
+                onClick = onToggleShuffle,
+                highlighted = shuffleEnabled,
+                haptic = if (shuffleEnabled) Haptic.ToggleOff else Haptic.ToggleOn,
+                iconSize = 20.dp,
+                modifier = Modifier.weight(1f),
+            )
+            QueueModePill(
+                icon = if (repeatMode == Player.REPEAT_MODE_ONE) DhvaniIcons.RepeatOne else DhvaniIcons.Repeat,
+                contentDescription = when (repeatMode) {
+                    Player.REPEAT_MODE_ONE -> "Repeat one"
+                    Player.REPEAT_MODE_ALL -> "Repeat all"
+                    else -> "Repeat off"
+                },
+                onClick = onCycleRepeat,
+                highlighted = repeatMode != Player.REPEAT_MODE_OFF,
+                haptic = when (repeatMode) {
+                    Player.REPEAT_MODE_OFF -> Haptic.ToggleOn
+                    Player.REPEAT_MODE_ONE -> Haptic.ToggleOff
+                    else -> Haptic.Select
+                },
+                iconSize = 20.dp,
+                modifier = Modifier.weight(1f),
+            )
+            QueueModePill(
+                icon = DhvaniIcons.Infinity,
+                contentDescription = if (autoplayEnabled) "Autoplay on" else "Autoplay off",
+                onClick = onToggleAutoplay,
+                highlighted = autoplayEnabled,
+                haptic = if (autoplayEnabled) Haptic.ToggleOff else Haptic.ToggleOn,
+                iconSize = 20.dp,
+                modifier = Modifier.weight(1f),
+            )
+            QueueModePill(
+                icon = transitionIcon,
+                contentDescription = transitionDesc,
+                onClick = { AppSettings.cycleTransitionMode() },
+                highlighted = songTransitionsEnabled,
+                haptic = if (songTransitionsEnabled) Haptic.ToggleOff else Haptic.ToggleOn,
+                iconSize = 20.dp,
+                modifier = Modifier.weight(1f),
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 text = "Queue",
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 20.sp,
+                ),
                 color = Color.White,
                 modifier = Modifier.weight(1f),
             )
             Text(
                 text = "Clear",
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 14.sp,
+                ),
                 color = Color.White.copy(alpha = 0.75f),
                 modifier = Modifier
                     .clip(RoundedCornerShape(percent = 50))
                     .clickable(onClick = onClear)
                     .padding(horizontal = 8.dp, vertical = 4.dp),
+            )
+        }
+        val currentSong = queue.getOrNull(currentIndex)
+        val contextTitle = currentSong?.albumName?.takeIf { it.isNotBlank() }
+            ?: currentSong?.artist?.takeIf { it.isNotBlank() }
+            ?: "Music"
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Next from: $contextTitle",
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 13.5.sp,
+                ),
+                color = Color.White.copy(alpha = 0.70f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                contentDescription = "Add to playlist",
+                tint = Color.White.copy(alpha = 0.75f),
+                modifier = Modifier.size(20.dp),
             )
         }
         Spacer(Modifier.height(4.dp))
@@ -8067,47 +8660,84 @@ private fun InlineQueueRow(
     DisposableEffect(Unit) {
         onDispose { if (heldOnDispose) endDrag() }
     }
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (dragging) Color.White.copy(alpha = 0.06f) else Color.Transparent)
-            .clickable(onClick = onClick)
-            .padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (draggable) {
-            Icon(
-                Icons.Rounded.DragHandle,
-                contentDescription = "Drag to reorder",
-                tint = Color.White.copy(alpha = 0.4f),
-                modifier = Modifier
-                    .size(20.dp)
-                    // DragHandle's glyph sits well inset from the edges of
-                    // its own bounding box — this pulls it back to the row's
-                    // actual left edge instead of leaving a gap in front of it.
-                    .offset(x = (-4).dp)
-                    .pointerInput(Unit) {
-                        detectDragGestures(
-                            onDragStart = { onDragStart() },
-                            onDragEnd = { onDragEnd() },
-                            onDragCancel = { onDragEnd() },
-                            onDrag = { change, dragAmount ->
-                                change.consume()
-                                onDrag(dragAmount.y)
-                            },
-                        )
+    val dismissState = androidx.compose.material3.rememberSwipeToDismissBoxState(
+        confirmValueChange = { value ->
+            if (!isCurrent && (value == androidx.compose.material3.SwipeToDismissBoxValue.StartToEnd ||
+                    value == androidx.compose.material3.SwipeToDismissBoxValue.EndToStart)
+            ) {
+                onRemove()
+                true
+            } else {
+                false
+            }
+        },
+    )
+    androidx.compose.material3.SwipeToDismissBox(
+        state = dismissState,
+        modifier = modifier,
+        enableDismissFromStartToEnd = !isCurrent,
+        enableDismissFromEndToStart = !isCurrent,
+        backgroundContent = {
+            if (dismissState.dismissDirection != androidx.compose.material3.SwipeToDismissBoxValue.Settled) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFFE53935).copy(alpha = 0.85f))
+                        .padding(horizontal = 16.dp),
+                    contentAlignment = if (dismissState.dismissDirection == androidx.compose.material3.SwipeToDismissBoxValue.StartToEnd) {
+                        Alignment.CenterStart
+                    } else {
+                        Alignment.CenterEnd
                     },
-            )
-            Spacer(Modifier.width(4.dp))
-        }
-        AsyncImage(
+                ) {
+                    Icon(
+                        Icons.Rounded.Close,
+                        contentDescription = "Remove from queue",
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+        },
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .background(if (dragging) Color.White.copy(alpha = 0.08f) else Color.Transparent)
+                .clickable(onClick = onClick)
+                .padding(vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (draggable) {
+                Icon(
+                    Icons.Rounded.DragHandle,
+                    contentDescription = "Drag to reorder",
+                    tint = Color.White.copy(alpha = 0.40f),
+                    modifier = Modifier
+                        .size(22.dp)
+                        .pointerInput(Unit) {
+                            detectDragGestures(
+                                onDragStart = { onDragStart() },
+                                onDragEnd = { onDragEnd() },
+                                onDragCancel = { onDragEnd() },
+                                onDrag = { change, dragAmount ->
+                                    change.consume()
+                                    onDrag(dragAmount.y)
+                                },
+                            )
+                        },
+                )
+                Spacer(Modifier.width(10.dp))
+            }
+            AsyncImage(
             model = song.thumbnailUrl,
             contentDescription = null,
             modifier = Modifier
-                .size(44.dp)
-                .clip(RoundedCornerShape(6.dp))
-                .thumbnailBorder(RoundedCornerShape(6.dp))
+                .size(46.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .thumbnailBorder(RoundedCornerShape(8.dp))
                 .background(Color.White.copy(alpha = 0.08f)),
         )
         Spacer(Modifier.width(12.dp))
@@ -8121,7 +8751,10 @@ private fun InlineQueueRow(
                 }
                 Text(
                     text = song.title,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                        fontSize = 15.sp,
+                    ),
                     color = if (isCurrent) Color.White else Color.White.copy(alpha = 0.92f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -8130,7 +8763,7 @@ private fun InlineQueueRow(
             }
             Text(
                 text = song.artist,
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
                 color = Color.White.copy(alpha = 0.55f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -8143,22 +8776,25 @@ private fun InlineQueueRow(
                 tint = Color.White,
                 modifier = Modifier.size(18.dp),
             )
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(8.dp))
         }
-        Box(
-            modifier = Modifier
-                .size(32.dp)
-                .clip(CircleShape)
-                .clickable(onClick = onRemove),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                Icons.Rounded.Close,
-                contentDescription = "Remove from queue",
-                tint = Color.White.copy(alpha = 0.55f),
-                modifier = Modifier.size(18.dp),
-            )
+        if (!isCurrent) {
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onRemove),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Rounded.Close,
+                    contentDescription = "Remove from queue",
+                    tint = Color.White.copy(alpha = 0.55f),
+                    modifier = Modifier.size(18.dp),
+                )
+            }
         }
+    }
     }
 }
 
@@ -8244,6 +8880,99 @@ private fun LosslessOrStats(
 }
 
 /**
+ * Animated Apple Lossless 3-ribbon wave icon with sweeping gradient and subtle ripple.
+ */
+@Composable
+private fun AnimatedLosslessWaveIcon(
+    isHiRes: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val transition = rememberInfiniteTransition(label = "lossless_wave_anim")
+    val sweepProgress by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 3200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "sweep",
+    )
+    val rippleProgress by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 3600, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "ripple",
+    )
+
+    val ribbonPath = remember {
+        PathParser().parsePathString(
+            "M 17.1 42 C 22.1 10.5, 39.2 10.5, 44.8 39.2 C 49.5 64.5, 60.2 65.5, 65.1 38 L 66.9 38 C 61.8 70.5, 44.8 70.5, 39.2 40.8 C 34.5 15.5, 23.8 14.5, 18.9 42 Z"
+        ).toNodes().toPath()
+    }
+
+    val goldBase = Color(0xFF9E6E1A)
+    val goldMid = Color(0xFFF59E0B)
+    val goldPeak = Color(0xFFFFFBEB)
+
+    val silverBase = Color(0xFF5A5E66)
+    val silverMid = Color(0xFFD1D5DB)
+    val silverPeak = Color(0xFFFFFFFF)
+
+    val base = if (isHiRes) goldBase else silverBase
+    val mid = if (isHiRes) goldMid else silverMid
+    val peak = if (isHiRes) goldPeak else silverPeak
+
+    Canvas(
+        modifier = modifier.aspectRatio(68f / 60f),
+    ) {
+        val s = minOf(size.width / 68f, size.height / 60f)
+        scale(s, pivot = Offset.Zero) {
+            translate(left = -17f, top = -10.5f) {
+                val delays = if (isHiRes) floatArrayOf(0f, 0.105f, 0.21f) else floatArrayOf(0f, 0.13f, 0.26f)
+                val rippleDelays = floatArrayOf(0f, 0.16f, 0.32f)
+
+                val ribbonLocalLeft = 17.1f
+                val ribbonLocalWidth = 49.8f
+
+                for (i in 0..2) {
+                    val dx = i * 9f
+                    val delaySweep = delays[i]
+                    val sp = ((sweepProgress - delaySweep) % 1f + 1f) % 1f
+                    val sweepCenter = ribbonLocalLeft - ribbonLocalWidth * 0.25f + sp * (ribbonLocalWidth * 1.5f)
+                    val halfBand = ribbonLocalWidth * 0.40f
+
+                    val brush = Brush.linearGradient(
+                        colorStops = arrayOf(
+                            0.00f to base,
+                            0.25f to mid,
+                            0.50f to peak,
+                            0.75f to mid,
+                            1.00f to base,
+                        ),
+                        start = Offset(sweepCenter - halfBand, 0f),
+                        end = Offset(sweepCenter + halfBand, 0f),
+                    )
+
+                    val delayRipple = rippleDelays[i]
+                    val rp = ((rippleProgress - delayRipple) % 1f + 1f) % 1f
+                    val dy = -1.2f * kotlin.math.sin(rp * Math.PI.toFloat())
+                    val sy = 1f + 0.03f * kotlin.math.sin(rp * Math.PI.toFloat())
+
+                    translate(left = dx, top = dy) {
+                        scale(scaleX = 1f, scaleY = sy, pivot = Offset(ribbonLocalLeft + ribbonLocalWidth / 2f, 40.5f)) {
+                            drawPath(ribbonPath, brush = brush)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
  * Clean, compact inline audio quality indicator displayed directly on the screen.
  * Shows quality level icon and label with pure inline presentation (no pill box, no border).
  * For Hi-Res Lossless, renders a radiant gold/amber effect with subtle warm ambient glow.
@@ -8292,33 +9021,24 @@ private fun QualityIndicator(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            modifier = if (isAppleLossless) Modifier.size(width = 18.dp, height = 12.dp) else Modifier.size(15.dp),
+            modifier = if (isAppleLossless) Modifier.size(width = 12.dp, height = 10.5.dp) else Modifier.size(10.5.dp),
             contentAlignment = Alignment.Center,
         ) {
-            if (level == QualityLevel.HI_RES_LOSSLESS) {
-                // Subtle warm golden ambient glow behind the icon for legibility over any background
-                Box(
-                    modifier = Modifier
-                        .size(18.dp)
-                        .background(
-                            brush = Brush.radialGradient(
-                                colors = listOf(
-                                    Color(0xFFF59E0B).copy(alpha = 0.35f),
-                                    Color.Transparent,
-                                ),
-                            ),
-                            shape = CircleShape,
-                        ),
+            if (isAppleLossless) {
+                AnimatedLosslessWaveIcon(
+                    isHiRes = level == QualityLevel.HI_RES_LOSSLESS,
+                    modifier = Modifier.size(width = 12.dp, height = 10.5.dp),
+                )
+            } else {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = tierColor,
+                    modifier = Modifier.size(10.5.dp),
                 )
             }
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = tierColor,
-                modifier = if (isAppleLossless) Modifier.size(width = 17.dp, height = 11.dp) else Modifier.size(14.dp),
-            )
         }
-        Spacer(Modifier.width(4.5.dp))
+        Spacer(Modifier.width(3.dp))
         if (animated) {
             ShimmerText(
                 text = text,
@@ -8459,7 +9179,7 @@ private fun ShimmerText(
 }
 
 /**
- * "FLAC · 24-bit · 96.0 kHz · Stereo" — whichever of those the player has
+ * "FLAC • 24-bit • 96.0 kHz • Stereo" — whichever of those the player has
  * actually reported. A figure it hasn't is dropped rather than filled in, so a
  * short line means little was known, never that something was invented.
  *
@@ -8490,7 +9210,7 @@ private fun NerdStats.Snapshot.describe(): String? {
         }
         qualityNotice?.let(::add)
     }
-    return parts.joinToString(" · ").takeIf { it.isNotEmpty() }
+    return parts.joinToString(" • ").takeIf { it.isNotEmpty() }
 }
 
 /** The codec under its usual name rather than its MIME type. */
@@ -8508,8 +9228,8 @@ private fun codecLabel(mimeType: String?): String? = when {
 /** Wording for the stats line; see [TrackAnalysisState]. */
 private fun TrackAnalysisState.label(): String = when (this) {
     TrackAnalysisState.ANALYSED -> "analysed"
-    TrackAnalysisState.REFINING -> "analysed, refining…"
-    TrackAnalysisState.ANALYSING -> "analysing…"
+    TrackAnalysisState.REFINING -> "analysed, refiningâ€¦"
+    TrackAnalysisState.ANALYSING -> "analysingâ€¦"
     TrackAnalysisState.WAITING -> "waiting"
     TrackAnalysisState.FAILED -> "failed"
 }
@@ -8590,7 +9310,8 @@ private fun CoverDoubleTapSeekOverlay(
 ) {
     if (!enabled) return
 
-    val currentPositionMs by rememberUpdatedState(positionMs)
+    val positionProvider = LocalPlaybackPositionMs.current
+    val currentPositionMs by rememberUpdatedState(positionProvider().let { if (it > 0L) it else positionMs })
     val currentDurationMs by rememberUpdatedState(durationMs)
     val currentOnSeek by rememberUpdatedState(onSeek)
 

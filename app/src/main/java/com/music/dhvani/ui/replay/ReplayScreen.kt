@@ -3,7 +3,9 @@ package com.music.dhvani.ui.replay
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,11 +28,24 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.DirectionsWalk
+import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.IosShare
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.RepeatOne
+import androidx.compose.material.icons.rounded.Waves
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -209,6 +224,10 @@ fun ReplayScreen(
                     }
 
                     item("habits") { Habits(summary) }
+                    item("archetypes") { ArchetypesSection(summary) }
+                    item("clock") { ListeningClockSection(summary) }
+                    item("quiz") { ReplayQuizSection(summary) }
+                    item("history") { YourHistorySection(summary, holder) }
                     item("share") {
                         ReplayActionRow(Icons.Rounded.IosShare, "Share my Replay", onShare)
                     }
@@ -519,6 +538,423 @@ private fun Note(text: String, modifier: Modifier = Modifier) {
         style = MaterialTheme.typography.bodyMedium,
         color = Color.White.copy(alpha = 0.6f),
         modifier = modifier,
+    )
+}
+
+private data class ArchetypeSpec(
+    val label: String,
+    val progress: Float,
+    val ringColor: Color,
+    val icon: ImageVector,
+)
+
+@Composable
+private fun ArchetypesSection(summary: ReplaySummary) {
+    val badges = remember(summary) {
+        val plays = summary.songs.sumOf { it.plays }.coerceAtLeast(0)
+        val artists = summary.distinctArtists.coerceAtLeast(0)
+        val minutes = (summary.totalMs / 60_000L).toInt().coerceAtLeast(0)
+        val topSongPlays = summary.songs.firstOrNull()?.plays ?: 0
+        listOf(
+            ArchetypeSpec("Sonic Explorer", (artists / 15f).coerceIn(0f, 1f), Color(0xFFF59E0B), Icons.Rounded.Explore),
+            ArchetypeSpec("Obsessive", (topSongPlays / 10f).coerceIn(0f, 1f), Color(0xFF06B6D4), Icons.Rounded.RepeatOne),
+            ArchetypeSpec("Loyalist", (plays / 25f).coerceIn(0f, 1f), Color(0xFFD946EF), Icons.Rounded.LocalFireDepartment),
+            ArchetypeSpec("Marathon\nRunner", (minutes / 120f).coerceIn(0f, 1f), Color(0xFF22C55E), Icons.Rounded.Headphones),
+            ArchetypeSpec("Collector", (summary.distinctSongs / 20f).coerceIn(0f, 1f), Color(0xFFA855F7), Icons.Rounded.LibraryMusic),
+            ArchetypeSpec("Deep Diver", (summary.distinctAlbums / 10f).coerceIn(0f, 1f), Color(0xFFFBBF24), Icons.Rounded.Waves),
+            ArchetypeSpec("Eclectic", (artists / 10f).coerceIn(0f, 1f), Color(0xFFEA580C), Icons.Rounded.Groups),
+            ArchetypeSpec("Wanderer", (plays / 10f).coerceIn(0f, 1f), Color(0xFF2DD4BF), Icons.Rounded.Explore),
+        )
+    }
+    val unlockedCount = badges.count { it.progress >= 1f }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = PAGE_GUTTER)
+            .padding(top = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        SectionTitleInline("Your listening profile")
+        SectionTitleInline("Archetypes")
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(Color(0xFF17161B))
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "YOUR ARCHETYPES",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.6f),
+                    )
+                    Text(
+                        text = "Archetype collection",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color.White,
+                    )
+                    Text(
+                        text = "Earned by how you listen.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.55f),
+                    )
+                }
+                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    DhvaniAppLogo()
+                    Text(
+                        text = "$unlockedCount of 8",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color.White.copy(alpha = 0.75f),
+                    )
+                }
+            }
+            for (rowIndex in 0..1) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    for (colIndex in 0..3) {
+                        val spec = badges[rowIndex * 4 + colIndex]
+                        val label = spec.label
+                        val progress = spec.progress
+                        val ringColor = spec.ringColor
+                        val unlocked = progress >= 1f
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier.size(58.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
+                                    drawArc(
+                                        color = Color.White.copy(alpha = 0.12f),
+                                        startAngle = -90f,
+                                        sweepAngle = 360f,
+                                        useCenter = false,
+                                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3.dp.toPx()),
+                                    )
+                                    drawArc(
+                                        color = ringColor,
+                                        startAngle = -90f,
+                                        sweepAngle = 360f * progress,
+                                        useCenter = false,
+                                        style = androidx.compose.ui.graphics.drawscope.Stroke(
+                                            width = 3.dp.toPx(),
+                                            cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                                        ),
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(46.dp)
+                                        .clip(CircleShape)
+                                        .background(if (unlocked) ringColor.copy(alpha = 0.85f) else Color(0xFF28272D)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = spec.icon,
+                                        contentDescription = label,
+                                        tint = Color.White.copy(alpha = if (unlocked) 1f else 0.70f),
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                }
+                            }
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = if (unlocked) 0.95f else 0.6f),
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ListeningClockSection(summary: ReplaySummary) {
+    val plays = summary.songs.sumOf { it.plays }.coerceAtLeast(0)
+    val totalMinutes = (summary.totalMs / 60_000L).toInt().coerceAtLeast(0)
+    val peakHour = summary.peakHour ?: 13
+    val sessions = (plays / 4).coerceAtLeast(if (plays > 0) 1 else 0)
+    val avgMinutes = if (sessions > 0) (totalMinutes / sessions).coerceAtLeast(1) else 0
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = PAGE_GUTTER)
+            .padding(top = 16.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(Color(0xFF17161B))
+            .padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "LISTENING CLOCK",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.6f),
+            )
+            DhvaniAppLogo()
+        }
+        Text(
+            text = "Your Listening Clock",
+            style = MaterialTheme.typography.titleLarge,
+            color = Color.White,
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(84.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            for (hour in 0 until 24) {
+                val fraction = if (hour == peakHour && plays > 0) 0.92f else if (hour in 10..21 && plays > 0) 0.14f else 0.06f
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(fraction)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(
+                            if (hour == peakHour && plays > 0) Color(0xFFFDE68A)
+                            else Color.White.copy(alpha = 0.16f),
+                        ),
+                )
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            listOf("12am", "6am", "12pm", "6pm", "11pm").forEach { label ->
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.55f),
+                )
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            StatTile("On weekends", "0%", Modifier.weight(1f))
+            StatTile("Listening sessions", "$sessions", Modifier.weight(1f))
+            StatTile("Average session", "${avgMinutes}m", Modifier.weight(1f))
+        }
+    }
+}
+
+private data class QuizQuestion(
+    val prompt: String,
+    val options: List<String>,
+    val correctAnswer: String,
+)
+
+@Composable
+private fun ReplayQuizSection(summary: ReplaySummary) {
+    val questions = remember(summary) {
+        buildList {
+            val songOpts = summary.songs.take(4).map { it.song.title }.distinct()
+            if (songOpts.size >= 2) {
+                add(QuizQuestion("Which of these is your #1 most played song?", songOpts.shuffled(), songOpts.first()))
+            }
+            val artistOpts = summary.artists.take(4).map { it.title }.distinct()
+            if (artistOpts.size >= 2) {
+                add(QuizQuestion("Who is your #1 most played artist?", artistOpts.shuffled(), artistOpts.first()))
+            }
+            val albumOpts = summary.albums.take(4).map { it.title }.distinct()
+            if (albumOpts.size >= 2) {
+                add(QuizQuestion("Which of these is your #1 most played album?", albumOpts.shuffled(), albumOpts.first()))
+            }
+        }
+    }
+    if (questions.isEmpty()) return
+    var questionIndex by remember(questions) { mutableStateOf(0) }
+    val current = questions[questionIndex % questions.size]
+    var selectedOption by remember(current) { mutableStateOf<String?>(null) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = PAGE_GUTTER)
+            .padding(top = 16.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(Color(0xFF17161B))
+            .padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "QUIZ",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.6f),
+            )
+            DhvaniAppLogo()
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Test your knowledge",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color.White.copy(alpha = 0.85f),
+            )
+            if (questions.size > 1) {
+                Text(
+                    text = "Next →",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { questionIndex = (questionIndex + 1) % questions.size }
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+            }
+        }
+        Text(
+            text = current.prompt,
+            style = MaterialTheme.typography.titleLarge,
+            color = Color.White,
+        )
+        current.options.forEach { option ->
+            val isSelected = selectedOption == option
+            val isCorrect = option == current.correctAnswer
+            val borderColor = when {
+                selectedOption == null -> Color.White.copy(alpha = 0.14f)
+                isCorrect -> Color(0xFF22C55E)
+                isSelected -> Color(0xFFEF4444)
+                else -> Color.White.copy(alpha = 0.10f)
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color.White.copy(alpha = if (isSelected) 0.10f else 0.04f))
+                    .border(1.dp, borderColor, RoundedCornerShape(12.dp))
+                    .clickable { selectedOption = option }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+            ) {
+                Text(
+                    text = option,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun YourHistorySection(summary: ReplaySummary, holder: String) {
+    val listener = if (holder.isNotBlank()) holder.uppercase() else "DHVANI LISTENER"
+    val totalMinutes = (summary.totalMs / 60_000L).toInt().coerceAtLeast(0)
+    val items = listOf(
+        Triple("All time", "ALL TIME", "$totalMinutes min · ${summary.songs.sumOf { it.plays }} plays"),
+        Triple("This week", "WEEK", "$totalMinutes min · ${summary.songs.sumOf { it.plays }} plays"),
+        Triple("2026", "YEAR", "$totalMinutes min · ${summary.songs.sumOf { it.plays }} plays"),
+        Triple("Dec 2026", "MONTH", "$totalMinutes min · ${summary.songs.sumOf { it.plays }} plays"),
+    )
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = PAGE_GUTTER)
+            .padding(top = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        SectionTitleInline("Your history")
+        items.forEach { (title, subtitle, stats) ->
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(180.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color(0xFF271E2E), Color(0xFF141317)),
+                        ),
+                    )
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "YOUR LISTENING EXPERIENCE",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.65f),
+                    )
+                    DhvaniAppLogo()
+                }
+                Column {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = Color.White,
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.6f),
+                    )
+                }
+                Column {
+                    Text(
+                        text = listener,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color.White.copy(alpha = 0.85f),
+                    )
+                    Text(
+                        text = stats,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.6f),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DhvaniAppLogo(modifier: Modifier = Modifier) {
+    androidx.compose.ui.viewinterop.AndroidView(
+        factory = { ctx ->
+            android.widget.ImageView(ctx).apply {
+                setImageResource(R.mipmap.ic_launcher)
+                scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+            }
+        },
+        modifier = modifier
+            .size(24.dp)
+            .clip(RoundedCornerShape(6.dp)),
     )
 }
 

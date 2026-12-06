@@ -228,7 +228,7 @@ fun HomeGreetingHeader(
     val greeting = rememberHomeGreeting()
 
     Column(
-        modifier = modifier.padding(end = 136.dp),
+        modifier = modifier,
         verticalArrangement = Arrangement.Center,
     ) {
         Text(
@@ -327,26 +327,36 @@ fun FrostedTopBar(
             // On a pushed page the back affordance is always visible, since
             // there is no large in-list header to fall back on.
             if (onBack != null) {
-                IconButton(
-                    onClick = onBack,
-                    modifier = Modifier.align(Alignment.CenterStart).padding(start = 4.dp),
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .padding(start = 12.dp)
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .then(
+                            if (LocalLiquidGlassEnabled.current && isGlassSupported()) {
+                                Modifier.liquidGlass(shape = CircleShape)
+                            } else {
+                                Modifier
+                                    .background(Color(0xFF14161E).copy(alpha = 0.92f), CircleShape)
+                                    .border(0.75.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                            },
+                        )
+                        .clickable(onClick = onBack),
+                    contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         Icons.AutoMirrored.Rounded.ArrowBack,
                         contentDescription = stringResource(R.string.back),
-                        tint = MaterialTheme.colorScheme.onSurface,
+                        tint = Color.White,
+                        modifier = Modifier.size(22.dp),
                     )
                 }
             } else if (isHome) {
                 HomeGreetingHeader(
                     modifier = Modifier
                         .align(Alignment.CenterStart)
-                        .padding(start = 16.dp)
-                        .graphicsLayer {
-                            val a = if (title.isEmpty()) 1f else (1f - titleAlpha).coerceIn(0f, 1f)
-                            alpha = a
-                            translationY = -6.dp.toPx() * (1f - a)
-                        },
+                        .padding(start = 16.dp),
                 )
             } else {
                 Text(

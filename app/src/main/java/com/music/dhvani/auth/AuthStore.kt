@@ -23,22 +23,8 @@ class AuthStore(context: Context) {
 
     private val appContext = context.applicationContext
 
-    private val prefs: SharedPreferences by lazy {
-        runCatching {
-            EncryptedSharedPreferences.create(
-                appContext,
-                "flux_auth",
-                MasterKey.Builder(appContext)
-                    .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-                    .build(),
-                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
-            )
-        }.getOrElse {
-            Log.w("DhvaniMusic", "EncryptedSharedPreferences unavailable, falling back: ${it.message}")
-            appContext.getSharedPreferences("flux_auth_plain", Context.MODE_PRIVATE)
-        }
-    }
+    private val prefs: SharedPreferences
+        get() = getOrCreatePrefs(appContext)
 
     var cookie: String?
         get() = prefs.getString(KEY_COOKIE, null)
@@ -58,6 +44,29 @@ class AuthStore(context: Context) {
     fun signOut() = prefs.edit().remove(KEY_COOKIE).apply()
 
     companion object {
+        @Volatile
+        private var cachedPrefs: SharedPreferences? = null
+
+        private fun getOrCreatePrefs(appContext: Context): SharedPreferences {
+            cachedPrefs?.let { return it }
+            return synchronized(this) {
+                cachedPrefs ?: runCatching {
+                    EncryptedSharedPreferences.create(
+                        appContext,
+                        "flux_auth",
+                        MasterKey.Builder(appContext)
+                            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+                            .build(),
+                        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
+                    )
+                }.getOrElse {
+                    Log.w("DhvaniMusic", "EncryptedSharedPreferences unavailable, falling back: ${it.message}")
+                    appContext.getSharedPreferences("flux_auth_plain", Context.MODE_PRIVATE)
+                }.also { cachedPrefs = it }
+            }
+        }
+
         /**
          * Whether a cookie header carries a secret Innertube requests can be
          * signed with.

@@ -13,6 +13,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.File
 import java.util.Collections
 
 /**
@@ -70,7 +72,11 @@ object CanvasRepository {
         appContext?.let { ctx ->
             DownloadStore.getOfflineCanvas(ctx, videoId)?.let { return it }
         }
-        val entry = cache[videoId] ?: return null
+        val entry = cache[videoId] ?: appContext?.let { ctx ->
+            loadFromDisk(ctx, videoId)?.let { diskMap ->
+                CacheEntry(diskMap, lastUserSelectedSource).also { cache[videoId] = it }
+            }
+        } ?: return null
         val map = entry.artworks
         val chosen = entry.selectedSource ?: lastUserSelectedSource
         return (chosen?.let { map[it] })
@@ -87,13 +93,20 @@ object CanvasRepository {
                 return mapOf(it.source to it)
             }
         }
-        return cache[videoId]?.artworks ?: emptyMap()
+        cache[videoId]?.artworks?.let { return it }
+        return appContext?.let { ctx ->
+            loadFromDisk(ctx, videoId)?.also { diskMap ->
+                cache[videoId] = CacheEntry(diskMap, lastUserSelectedSource)
+            }
+        } ?: emptyMap()
     }
 
     fun hasCached(videoId: String): Boolean {
         if (videoId.isBlank()) return false
         if (cache.containsKey(videoId)) return true
-        return appContext?.let { DownloadStore.hasOfflineCanvas(it, videoId) } ?: false
+        return appContext?.let { ctx ->
+            DownloadStore.hasOfflineCanvas(ctx, videoId) || diskFile(ctx, videoId).exists()
+        } ?: false
     }
 
     suspend fun getAvailableCanvases(
@@ -162,10 +175,70 @@ object CanvasRepository {
             }
 
             // Store result
+            val finalMap = if (resultMap.isNotEmpty()) {
+                saveToDisk(context, cacheKey, resultMap)
+                resultMap
+            } else {
+                loadFromDisk(context, cacheKey) ?: resultMap
+            }
             val existingSelected = cache[cacheKey]?.selectedSource ?: lastUserSelectedSource
-            cache[cacheKey] = CacheEntry(resultMap, existingSelected)
-            resultMap
+            cache[cacheKey] = CacheEntry(finalMap, existingSelected)
+            finalMap
         }
+    }
+
+    private fun diskFile(context: Context, videoId: String): File {
+        val dir = File(context.cacheDir, "canvas_cache")
+        if (!dir.exists()) dir.mkdirs()
+        val safe = videoId.replace(Regex("[^A-Za-z0-9_\\-]"), "_")
+        return File(dir, "$safe.json")
+    }
+
+    private fun saveToDisk(context: Context, videoId: String, map: Map<CanvasSource, CanvasArtwork>) {
+        if (videoId.isBlank() || map.isEmpty()) return
+        runCatching {
+            val root = JSONObject()
+            map.forEach { (source, art) ->
+                root.put(source.name, JSONObject().apply {
+                    put("url", art.url)
+                    art.fallbackUrl?.let { put("fallbackUrl", it) }
+                    art.title?.let { put("title", it) }
+                    art.artist?.let { put("artist", it) }
+                    art.album?.let { put("album", it) }
+                })
+            }
+            diskFile(context, videoId).writeText(root.toString())
+        }
+    }
+
+    private fun loadFromDisk(context: Context, videoId: String): Map<CanvasSource, CanvasArtwork>? {
+        if (videoId.isBlank()) return null
+        val file = diskFile(context, videoId)
+        if (!file.exists()) return null
+        return runCatching {
+            val root = JSONObject(file.readText())
+            val out = mutableMapOf<CanvasSource, CanvasArtwork>()
+            val keys = root.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val source = runCatching { CanvasSource.valueOf(k) }.getOrNull() ?: continue
+                val obj = root.getJSONObject(k)
+                val url = obj.optString("url").takeIf { it.isNotBlank() } ?: continue
+                val fallbackUrl = obj.optString("fallbackUrl").takeIf { it.isNotBlank() }
+                val title = obj.optString("title").takeIf { it.isNotBlank() }
+                val artist = obj.optString("artist").takeIf { it.isNotBlank() }
+                val album = obj.optString("album").takeIf { it.isNotBlank() }
+                out[source] = CanvasArtwork(
+                    url = url,
+                    fallbackUrl = fallbackUrl,
+                    title = title,
+                    artist = artist,
+                    album = album,
+                    source = source,
+                )
+            }
+            out.takeIf { it.isNotEmpty() }
+        }.getOrNull()
     }
 
     suspend fun getCanvas(

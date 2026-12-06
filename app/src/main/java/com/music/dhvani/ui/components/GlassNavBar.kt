@@ -39,6 +39,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.clickable
 
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.layout.onGloballyPositioned
 
 import androidx.compose.foundation.interaction.MutableInteractionSource
 
@@ -240,6 +242,7 @@ fun GlassNavBar(
     val pillShape = remember { RoundedCornerShape(percent = 50) }
 
     val contentColor = glassContentColor()
+    val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
 
     val customAccent by AppSettings.accentColor.collectAsStateWithLifecycle()
 
@@ -319,11 +322,25 @@ fun GlassNavBar(
 
     val glassSurface: @Composable () -> Modifier = { 
 
-        Modifier
+        if (reduceDynamicBlur) {
 
-            .liquidGlass(shape = pillShape)
+            Modifier
 
-            .border(0.75.dp, glassBorderBrush, pillShape)
+                .clip(pillShape)
+
+                .background(Color.Black.copy(alpha = 0.85f))
+
+                .border(0.75.dp, Color.White.copy(alpha = 0.08f), pillShape)
+
+        } else {
+
+            Modifier
+
+                .liquidGlass(shape = pillShape)
+
+                .border(0.75.dp, glassBorderBrush, pillShape)
+
+        }
 
     }
 
@@ -707,6 +724,32 @@ private fun GlassNowPlaying(
 
                 )
 
+                .then(
+                    run {
+                        val pull = com.music.dhvani.ui.player.LocalMiniPlayerPull.current
+                        if (pull != null) {
+                            Modifier.pointerInput(pull) {
+                                val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
+                                detectVerticalDragGestures(
+                                    onDragStart = { tracker.resetTracking() },
+                                    onVerticalDrag = { change, dragAmount ->
+                                        change.consume()
+                                        tracker.addPosition(change.uptimeMillis, change.position)
+                                        pull.drag(dragAmount)
+                                    },
+                                    onDragEnd = {
+                                        val v = tracker.calculateVelocity().y
+                                        pull.release(v)
+                                    },
+                                    onDragCancel = {
+                                        pull.release(0f)
+                                    },
+                                )
+                            }
+                        } else Modifier
+                    },
+                )
+
                 .miniPlayerTrackSwipe(
 
                     onNext = {
@@ -737,6 +780,16 @@ private fun GlassNowPlaying(
 
         ) {
 
+            val dock = com.music.dhvani.ui.player.LocalPlayerDock.current
+            Box(
+                modifier = Modifier
+                    .onGloballyPositioned { coords ->
+                        dock?.reportMiniArt(coords, 8.dp)
+                    }
+                    .graphicsLayer {
+                        alpha = if (dock?.coversMiniArt == true) 0f else 1f
+                    },
+            ) {
             AsyncImage(
 
                 model = song.artworkAt(ROW_ART_PX),
@@ -752,6 +805,7 @@ private fun GlassNowPlaying(
                     .background(MaterialTheme.colorScheme.surfaceVariant),
 
             )
+            }
 
             Spacer(Modifier.width(if (isInline) 8.dp else 10.dp))
 

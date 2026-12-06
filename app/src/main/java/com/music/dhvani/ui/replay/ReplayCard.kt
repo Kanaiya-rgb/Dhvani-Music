@@ -1,6 +1,7 @@
 package com.music.dhvani.ui.replay
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -127,7 +128,21 @@ fun ReplayCreditCard(
                 ),
         )
 
-        Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 16.dp)) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .border(
+                    width = 1.dp,
+                    brush = Brush.linearGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.26f),
+                            Color.White.copy(alpha = 0.06f),
+                        ),
+                    ),
+                    shape = RoundedCornerShape(22.dp),
+                )
+                .padding(horizontal = 20.dp, vertical = 18.dp),
+        ) {
             // The two things a card says about itself, at the two corners a card
             // says them from: what it is on the left, whose it is on the right.
             // The wordmark that used to sit here is gone — the logo says it, and
@@ -144,11 +159,16 @@ fun ReplayCreditCard(
                     modifier = Modifier.weight(1f),
                 )
                 Spacer(Modifier.width(10.dp))
-                Icon(
-                    painter = painterResource(R.drawable.ic_logo),
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(width = 34.dp, height = 22.dp),
+                androidx.compose.ui.viewinterop.AndroidView(
+                    factory = { ctx ->
+                        android.widget.ImageView(ctx).apply {
+                            setImageResource(R.mipmap.ic_launcher)
+                            scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+                        }
+                    },
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(RoundedCornerShape(8.dp)),
                 )
             }
 
@@ -156,10 +176,11 @@ fun ReplayCreditCard(
 
             Text(
                 text = value,
-                style = MaterialTheme.typography.titleLarge.copy(
-                    fontSize = 20.sp,
-                    lineHeight = 24.sp,
-                    fontWeight = FontWeight.W800,
+                style = MaterialTheme.typography.displaySmall.copy(
+                    fontSize = 34.sp,
+                    lineHeight = 38.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = (-0.8).sp,
                     brush = PolishedInk,
                     shadow = EmbossShadow,
                 ),

@@ -163,6 +163,7 @@ fun SearchScreen(
     onHistoryClear: () -> Unit,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues,
+    topEndAction: (@Composable () -> Unit)? = null,
 ) {
     val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
@@ -272,15 +273,23 @@ fun SearchScreen(
                     .statusBarsPadding()
                     .padding(top = 8.dp),
             ) {
-            Text(
-                text = stringResource(R.string.search),
-                style = MaterialTheme.typography.headlineMedium.copy(
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = (-0.6).sp,
-                ),
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.padding(start = PAGE_GUTTER, end = PAGE_GUTTER, top = 2.dp, bottom = 14.dp),
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = PAGE_GUTTER, end = PAGE_GUTTER, top = 2.dp, bottom = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = stringResource(R.string.search),
+                    style = MaterialTheme.typography.headlineMedium.copy(
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = (-0.6).sp,
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                topEndAction?.invoke()
+            }
             SearchField(
                 query = query,
                 onQueryChange = onQueryChange,
@@ -318,7 +327,6 @@ fun SearchScreen(
                     suggestions = suggestions,
                     currentQuery = query,
                     onTrackClick = { song ->
-                        com.music.dhvani.data.settings.SearchHistory.record(song.title)
                         focusManager.clearFocus()
                         onSongClick(listOf(song), 0)
                         onQueryChange("")

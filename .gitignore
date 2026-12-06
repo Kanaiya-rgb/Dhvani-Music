@@ -1,5 +1,6 @@
 # Gradle
 .gradle/
+.gradle-user/
 /build/
 /app/build/
 build/
@@ -90,6 +91,8 @@ firebase.json
 dashboard/
 app/src/main/java/com/music/dhvani/data/telemetry/
 SVG_AND_SOUND_BOOSTER_GUIDE.md
+RESTORE_SETUP_GUIDE.md
+AUTOMIX_AND_QUICK_SETTINGS_SPEC.md
 .backup/
 graphify-out/
 
@@ -147,3 +150,5 @@ dashboard_backup_safe/
 scratch/
 AUDIO_PIPELINE_REFINEMENTS.md
 
+.gradle-user-home/wrapper/dists/gradle-8.11.1-bin/bpt9gzteqjrbo1mjrsomdt32c/gradle-8.11.1-bin.zip.lck
+.gradle-user-home/wrapper/dists/gradle-8.11.1-bin/bpt9gzteqjrbo1mjrsomdt32c/gradle-8.11.1-bin.zip.part

@@ -1,6 +1,8 @@
 package com.music.dhvani.ui.screens
 
 import android.content.ClipData
+import androidx.compose.ui.zIndex
+import com.music.dhvani.ui.components.liquidGlass
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -205,15 +207,18 @@ fun ListenTogetherScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .verticalScroll(rememberScrollState())
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .imePadding(),
+                .imePadding()
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             // Top App Bar with clear Back navigation, Title, and Connection badge
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .padding(vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
@@ -224,9 +229,17 @@ fun ListenTogetherScreen(
                     IconButton(
                         onClick = handleBack,
                         modifier = Modifier
-                            .size(40.dp)
+                            .size(44.dp)
                             .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+                            .then(
+                                if (com.music.dhvani.ui.components.isGlassSupported()) {
+                                    Modifier.liquidGlass(shape = CircleShape)
+                                } else {
+                                    Modifier
+                                        .background(Color(0xFF1A1C24).copy(alpha = 0.88f), CircleShape)
+                                        .border(0.75.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                                },
+                            ),
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
@@ -264,9 +277,17 @@ fun ListenTogetherScreen(
                     IconButton(
                         onClick = onOpenSettings,
                         modifier = Modifier
-                            .size(40.dp)
+                            .size(44.dp)
                             .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+                            .then(
+                                if (com.music.dhvani.ui.components.isGlassSupported()) {
+                                    Modifier.liquidGlass(shape = CircleShape)
+                                } else {
+                                    Modifier
+                                        .background(Color(0xFF1A1C24).copy(alpha = 0.88f), CircleShape)
+                                        .border(0.75.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                                },
+                            ),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Tune,
@@ -277,15 +298,7 @@ fun ListenTogetherScreen(
                 }
             }
 
-            // Main Scrollable Content
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                if (!isInRoom) {
+            if (!isInRoom) {
                     // Futuristic Hero Banner with dynamic equalizing bars
                     LobbyHeroBanner()
 
@@ -1124,7 +1137,6 @@ fun ListenTogetherScreen(
             }
         }
     }
-}
 
 @Composable
 private fun LobbyHeroBanner() {

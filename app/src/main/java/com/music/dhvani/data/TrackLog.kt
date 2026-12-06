@@ -196,7 +196,7 @@ object TrackLog {
         val since = held.filter { from == null || it.at >= from }
         val window = since.filter { it.track == null || it.track == song.videoId }
         header(song, stats, from, window.size, since.size - window.size) + "\n" +
-            window.joinToString("\n") { "${CLOCK.format(Date(it.at))} ${it.level} ${it.text}" } +
+            window.joinToString("\n") { "${CLOCK.format(Date(it.at))} ${it.level} ${sanitize(it.text)}" } +
             "\n"
     }
 
@@ -254,6 +254,21 @@ object TrackLog {
     }
 
     private val CLOCK = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
+
+    private val JWT_REGEX = Regex("""eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]*""")
+    private val AUTH_HEADER_REGEX = Regex("""(?i)(Bearer\s+|X-User-Auth-Token[:=]\s*|x-tidal-token[:=]\s*)[A-Za-z0-9._~+/-]+""")
+    private val URL_QUERY_TOKEN_REGEX = Regex("""(?i)([?&](?:token|sig|signature|request_sig|appSecret|apiKey|sessionKey|password|secret)=)[^&\s]+""")
+
+    /**
+     * Masks sensitive authentication headers, JWTs, and signed streaming URLs
+     * from logs so sharing a debug log never leaks private tokens.
+     */
+    fun sanitize(text: String): String {
+        return text
+            .replace(JWT_REGEX, "[REDACTED_TOKEN]")
+            .replace(AUTH_HEADER_REGEX, "$1***")
+            .replace(URL_QUERY_TOKEN_REGEX, "$1***")
+    }
 
     /**
      * How far back of a track's selection to reach when nothing was ever filed

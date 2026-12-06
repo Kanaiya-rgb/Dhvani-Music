@@ -42,11 +42,6 @@ enum class LyricsSource(
         detail = "Synced community LRC with rich Hindi & regional catalog",
         wordSynced = false,
     ),
-    MUSIXMATCH(
-        label = "Musixmatch",
-        detail = "Whole lines, from the biggest lyrics database there is",
-        wordSynced = false,
-    ),
     LRCLIB(
         label = "LRCLIB",
         detail = "Whole lines only, open-source community database",

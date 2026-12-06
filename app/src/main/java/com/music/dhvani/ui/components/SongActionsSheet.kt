@@ -175,6 +175,7 @@ fun SongActionsSheet(
     onOpenLyricsOffset: (() -> Unit)? = null,
     lyricsOffsetMs: Long = 0L,
     onEnterAmbientCinemaMode: (() -> Unit)? = null,
+    onOpenAutomixOverview: (() -> Unit)? = null,
 
     onSetAsRingtone: (() -> Unit)? = null,
     onShare: (() -> Unit)? = null,
@@ -233,7 +234,7 @@ fun SongActionsSheet(
         if (otherSources > 0) "$activeSource +$otherSources" else activeSource
     }
 
-    TintedSheet(palette = palette, imageUrl = song.thumbnailUrl, modifier = modifier) {
+    TintedSheet(palette = palette, imageUrl = song.thumbnailUrl, modifier = modifier.widthIn(max = 280.dp)) {
         if (pickingSleepTimer) {
             SleepTimerPicker(palette = palette, onBack = { pickingSleepTimer = false })
             return@TintedSheet
@@ -562,7 +563,7 @@ fun SongActionsSheet(
                 )
             }
 
-            val hasGroup4 = showSleepTimer || onOpenEqualizer != null || onOpenAudioEffects != null || onCopyLog != null
+            val hasGroup4 = showSleepTimer || onOpenEqualizer != null || onOpenAudioEffects != null || onOpenAutomixOverview != null || onCopyLog != null
             if (hasGroup3 && hasGroup4) {
                 HorizontalDivider(
                     thickness = 0.5.dp,
@@ -580,6 +581,14 @@ fun SongActionsSheet(
                     value = sleepStatus,
                     accent = palette.accent,
                 ) { pickingSleepTimer = true }
+            }
+            onOpenAutomixOverview?.let { openMix ->
+                ActionRow(
+                    icon = Icons.Rounded.GraphicEq,
+                    label = "Automix overview",
+                    accent = palette.accent,
+                    onClick = openMix,
+                )
             }
             onOpenEqualizer?.let { openEq ->
                 ActionRow(

@@ -158,7 +158,9 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
@@ -235,9 +237,13 @@ fun SettingsScreen(
 
     val wifiQuality by AppSettings.audioQualityWifi.collectAsStateWithLifecycle()
     val cellularQuality by AppSettings.audioQualityCellular.collectAsStateWithLifecycle()
+    val autoLosslessByOutput by AppSettings.autoLosslessByOutput.collectAsStateWithLifecycle()
     val metered by AppSettings.meteredConnection.collectAsStateWithLifecycle()
     val isWifiConnected by AppSettings.isWifiConnected.collectAsStateWithLifecycle()
     val isCellularConnected by AppSettings.isCellularConnected.collectAsStateWithLifecycle()
+    val songTransitionsEnabled by AppSettings.songTransitionsEnabled.collectAsStateWithLifecycle()
+    val transitionStyle by AppSettings.transitionStyle.collectAsStateWithLifecycle()
+    val savedCrossfade by AppSettings.savedCrossfadeSeconds.collectAsStateWithLifecycle()
     val crossfade by AppSettings.crossfadeSeconds.collectAsStateWithLifecycle()
     val smartFade by AppSettings.smartFadeEnabled.collectAsStateWithLifecycle()
     val automixPerformance by AppSettings.automixPerformanceMode.collectAsStateWithLifecycle()
@@ -269,8 +275,6 @@ fun SettingsScreen(
     val lyricsClickSeek by AppSettings.lyricsClickSeek.collectAsStateWithLifecycle()
     val lyricsAutoScroll by AppSettings.lyricsAutoScroll.collectAsStateWithLifecycle()
     val respectAgentPositioning by AppSettings.respectAgentPositioning.collectAsStateWithLifecycle()
-    val paxSenixApiKey by AppSettings.paxSenixApiKey.collectAsStateWithLifecycle()
-    val musixmatchUserToken by AppSettings.musixmatchUserToken.collectAsStateWithLifecycle()
     val spotifySpdcToken by AppSettings.spotifySpdcToken.collectAsStateWithLifecycle()
     val isCustomSpotifyToken by AppSettings.isCustomSpotifyToken.collectAsStateWithLifecycle()
     val remoteSpotifyToken by AppSettings.remoteSpotifyToken.collectAsStateWithLifecycle()
@@ -281,8 +285,6 @@ fun SettingsScreen(
     var showLyricsAnimDialog by remember { mutableStateOf(false) }
     var showLyricsTextSizeDialog by remember { mutableStateOf(false) }
     var showLyricsLineSpacingDialog by remember { mutableStateOf(false) }
-    var showPaxSenixKeyDialog by remember { mutableStateOf(false) }
-    var showMusixmatchTokenDialog by remember { mutableStateOf(false) }
     var showSpotifyTokenDialog by remember { mutableStateOf(false) }
     val listenerName by AppSettings.userName.collectAsStateWithLifecycle()
     var showEditUserNameDialog by remember { mutableStateOf(false) }
@@ -320,6 +322,7 @@ fun SettingsScreen(
         hasNotificationPermission = granted
     }
     val resumeOnBluetooth by AppSettings.resumeOnBluetooth.collectAsStateWithLifecycle()
+    val continueOnBluetoothDisconnect by AppSettings.continueOnBluetoothDisconnect.collectAsStateWithLifecycle()
     val sliderStyle by AppSettings.sliderStyle.collectAsStateWithLifecycle()
     val squigglySlider by AppSettings.squigglySlider.collectAsStateWithLifecycle()
     var showSliderStyleDialog by remember { mutableStateOf(false) }
@@ -327,6 +330,7 @@ fun SettingsScreen(
     val swipeToPlayNext by AppSettings.swipeToPlayNext.collectAsStateWithLifecycle()
     val dontRepeatSuggestions by AppSettings.dontRepeatSuggestions.collectAsStateWithLifecycle()
     val convertVideoToAudio by AppSettings.convertVideoToAudio.collectAsStateWithLifecycle()
+    val openPlayerOnSongSelect by AppSettings.openPlayerOnSongSelect.collectAsStateWithLifecycle()
     val equalizerEnabled by AppSettings.equalizerEnabled.collectAsStateWithLifecycle()
     val equalizerPreset by AppSettings.equalizerPreset.collectAsStateWithLifecycle()
     var showEqualizerSheet by remember { mutableStateOf(false) }
@@ -657,30 +661,10 @@ fun SettingsScreen(
             ),
             SearchableSettingItem(
                 title = "Lyrics sources",
-                subtitle = "am-lyrics, lrc.red, Musixmatch, YouTube, LRCLIB, KuGou",
+                subtitle = "am-lyrics, lrc.red, YouTube, LRCLIB, KuGou",
                 category = "Lyrics & Content",
                 icon = Icons.Rounded.LocalOffer,
                 onClick = onLyricsSources,
-            ),
-            SearchableSettingItem(
-                title = "PaxSenix API key",
-                subtitle = if (paxSenixApiKey.isNotBlank()) "Configured" else "Optional key for Spotify & PaxSenix lyrics",
-                category = "Lyrics & Content",
-                icon = Icons.Rounded.Key,
-                onClick = {
-                    currentSubScreen = SettingsSubScreen.LYRICS_CONTENT
-                    showPaxSenixKeyDialog = true
-                },
-            ),
-            SearchableSettingItem(
-                title = "Musixmatch user token",
-                subtitle = if (musixmatchUserToken.isNotBlank()) "Configured" else "Optional user token from Musixmatch desktop/web or Spicetify",
-                category = "Lyrics & Content",
-                icon = Icons.Rounded.Key,
-                onClick = {
-                    currentSubScreen = SettingsSubScreen.LYRICS_CONTENT
-                    showMusixmatchTokenDialog = true
-                },
             ),
             SearchableSettingItem(
                 title = "Spotify Canvas / SP_DC token",
@@ -992,17 +976,17 @@ fun SettingsScreen(
                 onValueChange = { searchQuery = it },
                 placeholder = {
                     Text(
-                        "Search settings...",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                        "Search settings",
+                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.5.sp),
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
                     )
                 },
                 leadingIcon = {
                     Icon(
                         imageVector = Icons.Rounded.Search,
                         contentDescription = "Search",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp),
+                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
+                        modifier = Modifier.size(22.dp),
                     )
                 },
                 trailingIcon = {
@@ -1072,110 +1056,47 @@ fun SettingsScreen(
             } else {
                 Spacer(Modifier.height(8.dp))
 
-                // 1. Appearance & Theming
+                // 1. Main Settings
                 MeldSettingsGroup(
-                    title = "Appearance & Interface",
+                    title = null,
                     items = listOf(
                         MeldSettingsItemData(
                             icon = Icons.Rounded.Palette,
                             title = stringResource(R.string.appearance),
                             onClick = onOpenAppearance,
                         ),
-                    ),
-                )
-
-                Spacer(Modifier.height(12.dp))
-
-                // 2. Playback & Sound
-                MeldSettingsGroup(
-                    title = "Playback & Sound",
-                    items = listOf(
                         MeldSettingsItemData(
                             icon = Icons.Rounded.PlayArrow,
                             title = "Playback and audio",
                             onClick = { currentSubScreen = SettingsSubScreen.PLAYBACK_AUDIO },
                         ),
-                    ),
-                )
-
-                Spacer(Modifier.height(12.dp))
-
-                // 3. Lyrics & Subtitles
-                MeldSettingsGroup(
-                    title = "Lyrics & Subtitles",
-                    items = listOf(
                         MeldSettingsItemData(
                             icon = Icons.AutoMirrored.Rounded.Notes,
                             title = "Lyrics and subtitles",
                             onClick = { currentSubScreen = SettingsSubScreen.LYRICS_CONTENT },
                         ),
-                    ),
-                )
-
-                Spacer(Modifier.height(12.dp))
-
-                // 4. Downloads & Storage
-                MeldSettingsGroup(
-                    title = "Downloads & Storage",
-                    items = listOf(
                         MeldSettingsItemData(
                             icon = Icons.Rounded.Download,
                             title = "Downloads and storage",
                             onClick = { currentSubScreen = SettingsSubScreen.DOWNLOADS_STORAGE },
                         ),
-                    ),
-                )
-
-                Spacer(Modifier.height(12.dp))
-
-                // 5. Accounts & Integrations
-                MeldSettingsGroup(
-                    title = "Accounts & Integrations",
-                    items = listOf(
                         MeldSettingsItemData(
                             icon = Icons.Rounded.Person,
                             title = "Accounts and integrations",
                             badge = if (signedIn) account?.name ?: "Connected" else null,
                             onClick = { currentSubScreen = SettingsSubScreen.ACCOUNTS_INTEGRATIONS },
                         ),
-                    ),
-                )
-
-                Spacer(Modifier.height(12.dp))
-
-                // 6. Car & External Devices
-                MeldSettingsGroup(
-                    title = "Car & External Devices",
-                    items = listOf(
                         MeldSettingsItemData(
                             icon = Icons.Rounded.DirectionsCar,
                             title = "Android Auto & Bluetooth",
                             onClick = { currentSubScreen = SettingsSubScreen.CAR_DEVICES },
                         ),
-                    ),
-                )
-
-                Spacer(Modifier.height(12.dp))
-
-                // 7. App Language
-                MeldSettingsGroup(
-                    title = "Language",
-                    items = listOf(
                         MeldSettingsItemData(
                             icon = Icons.Rounded.Language,
                             title = stringResource(R.string.app_language),
                             badge = stringResource(languageDisplayNameRes(selectedLanguage)),
                             onClick = onAppLanguage,
                         ),
-                    ),
-                )
-
-                Spacer(Modifier.height(12.dp))
-
-                // 8. Backup & Data
-                MeldSettingsGroup(
-                    title = "Backup & Data",
-                    items = listOf(
                         MeldSettingsItemData(
                             icon = Icons.Rounded.Cloud,
                             title = "Backup and restore",
@@ -1184,11 +1105,11 @@ fun SettingsScreen(
                     ),
                 )
 
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(10.dp))
 
                 // 9. About & Updates
                 MeldSettingsGroup(
-                    title = "About & Updates",
+                    title = null,
                     items = listOf(
                         MeldSettingsItemData(
                             icon = Icons.Rounded.SystemUpdate,
@@ -1200,6 +1121,12 @@ fun SettingsScreen(
                             icon = Icons.AutoMirrored.Rounded.Article,
                             title = "Changelog",
                             onClick = { currentSubScreen = SettingsSubScreen.CHANGELOG },
+                        ),
+                        MeldSettingsItemData(
+                            icon = ImageVector.vectorResource(R.drawable.vital_signs_24),
+                            title = "Playback report",
+                            subtitle = "What happened the last few times a song was asked to play",
+                            onClick = { currentSubScreen = SettingsSubScreen.PLAYBACK_REPORT },
                         ),
                         MeldSettingsItemData(
                             icon = Icons.Rounded.Info,
@@ -1228,11 +1155,17 @@ fun SettingsScreen(
             modifier = modifier,
         )
     } else {
+        val layoutDirection = androidx.compose.ui.platform.LocalLayoutDirection.current
         Column(
             modifier = modifier
                 .fillMaxWidth()
                 .verticalScroll(subScrollState)
-                .padding(contentPadding),
+                .padding(
+                    start = contentPadding.calculateLeftPadding(layoutDirection),
+                    top = contentPadding.calculateTopPadding(),
+                    end = contentPadding.calculateRightPadding(layoutDirection),
+                    bottom = contentPadding.calculateBottomPadding() + 16.dp,
+                ),
         ) {
             Spacer(Modifier.height(4.dp))
 
@@ -1262,6 +1195,23 @@ fun SettingsScreen(
                             badge = stringResource(R.string.in_use).takeIf { isWifiConnected == false && isCellularConnected == true },
                             value = cellularQuality.localizedLabel(),
                             onClick = { picking = QualityTarget.CELLULAR },
+                        )
+                        RowDivider()
+                        SettingsRow(
+                            icon = Icons.Rounded.Headphones,
+                            title = "Auto Lossless by Output",
+                            subtitle = "Only use Lossless / Hi-Res on Dolby, Wired, or Bluetooth devices",
+                            trailing = {
+                                Switch(
+                                    checked = autoLosslessByOutput,
+                                    onCheckedChange = AppSettings::setAutoLosslessByOutput,
+                                    colors = SwitchDefaults.colors(
+                                        checkedTrackColor = MaterialTheme.colorScheme.primary,
+                                        checkedBorderColor = MaterialTheme.colorScheme.primary,
+                                    ),
+                                )
+                            },
+                            onClick = { AppSettings.setAutoLosslessByOutput(!autoLosslessByOutput) },
                         )
                         RowDivider()
                         SettingsRow(
@@ -1340,7 +1290,7 @@ fun SettingsScreen(
                                 }
                             }
 
-                            Spacer(Modifier.height(10.dp))
+                            Spacer(Modifier.height(4.dp))
 
                             Row(
                                 modifier = Modifier
@@ -1435,72 +1385,141 @@ fun SettingsScreen(
                         }
                     }
 
-                    // 3. Transitions & Automix (Untouched Crossfade + Smart fade + Gapless)
-                    SettingsGroup(header = "Transitions & Automix") {
-                        SliderRow(
-                            icon = Icons.Rounded.Waves,
-                            title = stringResource(R.string.crossfade),
-                            value = if (crossfade == 0) stringResource(R.string.off) else "${crossfade}s",
-                            sliderValue = crossfade.toFloat(),
-                            onSliderValue = { AppSettings.setCrossfadeSeconds(it.roundToInt()) },
-                            valueRange = 0f..12f,
-                            steps = 11,
-                        )
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            listOf(0 to "Off", 3 to "3s", 5 to "5s", 8 to "8s", 12 to "12s").forEach { (sec, label) ->
-                                val isSelected = crossfade == sec
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(
-                                            if (isSelected) MaterialTheme.colorScheme.primary
-                                             else MaterialTheme.colorScheme.surfaceVariant,
-                                        )
-                                        .clickable { AppSettings.setCrossfadeSeconds(sec) }
-                                        .padding(vertical = 6.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = label,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = if (isSelected) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Normal,
-                                        color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                        }
-                        RowDivider()
+                    // 3. Song Transitions (Apple Music 1:1 Design - AutoMix vs Crossfade vs Off)
+                    SettingsGroup(header = "Song Transitions") {
                         SettingsRow(
-                            icon = Icons.Rounded.AutoAwesome,
-                            title = "Automix [BETA]",
-                            subtitle = "Times and blends transitions automatically, without a slider. Performance may vary on slower devices.",
+                            icon = Icons.Rounded.GraphicEq,
+                            title = "Song Transitions",
+                            subtitle = "Beginnings and endings of songs blend together seamlessly. Albums and some genres will still play without transitions.",
                             trailing = {
                                 Switch(
-                                    checked = smartFade,
-                                    onCheckedChange = AppSettings::setSmartFadeEnabled,
+                                    checked = songTransitionsEnabled,
+                                    onCheckedChange = AppSettings::setSongTransitionsEnabled,
                                     colors = SwitchDefaults.colors(
                                         checkedTrackColor = MaterialTheme.colorScheme.primary,
                                         checkedBorderColor = MaterialTheme.colorScheme.primary,
                                     ),
                                 )
                             },
-                            onClick = { AppSettings.setSmartFadeEnabled(!smartFade) },
+                            onClick = { AppSettings.setSongTransitionsEnabled(!songTransitionsEnabled) },
                         )
-                        RowDivider()
-                        SettingsRow(
-                            icon = Icons.Rounded.Tune,
-                            title = "Automix performance",
-                            subtitle = "Sets how much CPU background analysis may use",
-                            value = automixPerformance.title,
-                            trailing = { Chevron() },
-                            onClick = { currentSubScreen = SettingsSubScreen.AUTOMIX_PERFORMANCE },
-                        )
+                        if (songTransitionsEnabled) {
+                            RowDivider()
+                            // Option 1: AutoMix
+                            val automixModelStatus by com.music.dhvani.playback.smart.AutomixModels.status.collectAsStateWithLifecycle()
+                            val modelsReady = automixModelStatus is com.music.dhvani.playback.smart.AutomixModels.Status.Ready
+                            var showAutomixDownloadDialog by remember { mutableStateOf(false) }
+                            if (showAutomixDownloadDialog) {
+                                com.music.dhvani.ui.components.AutomixNoticeDialog(
+                                    onDismissOrAction = { showAutomixDownloadDialog = false },
+                                )
+                            }
+                            SettingsRow(
+                                icon = DhvaniIcons.AutoMix,
+                                iconTint = Color.Unspecified,
+                                title = "AutoMix",
+                                subtitle = if (modelsReady) {
+                                    "Songs transition at the perfect moment, based on analysis of the key and tempo of the music."
+                                } else {
+                                    "AI Models (~32 MB) not downloaded — tap to download"
+                                },
+                                trailing = {
+                                    if (!modelsReady) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Download,
+                                            contentDescription = "Download",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(22.dp),
+                                        )
+                                    } else if (transitionStyle == AppSettings.TransitionStyle.AUTOMIX) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = "Selected",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(22.dp),
+                                        )
+                                    }
+                                },
+                                onClick = {
+                                    if (!modelsReady) {
+                                        showAutomixDownloadDialog = true
+                                    } else {
+                                        AppSettings.setTransitionStyle(AppSettings.TransitionStyle.AUTOMIX)
+                                    }
+                                },
+                            )
+                            RowDivider()
+                            // Option 2: Crossfade
+                            SettingsRow(
+                                icon = DhvaniIcons.Crossfade,
+                                iconTint = Color.Unspecified,
+                                title = "Crossfade",
+                                subtitle = "Simple song transitions from one to the next for a set duration.",
+                                trailing = {
+                                    if (transitionStyle == AppSettings.TransitionStyle.CROSSFADE || !modelsReady) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = "Selected",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(22.dp),
+                                        )
+                                    }
+                                },
+                                onClick = { AppSettings.setTransitionStyle(AppSettings.TransitionStyle.CROSSFADE) },
+                            )
+                            if (transitionStyle == AppSettings.TransitionStyle.CROSSFADE) {
+                                RowDivider()
+                                SliderRow(
+                                    icon = Icons.Rounded.Waves,
+                                    title = "Crossfade Duration",
+                                    value = "${savedCrossfade} seconds",
+                                    sliderValue = savedCrossfade.toFloat(),
+                                    onSliderValue = { AppSettings.setCrossfadeSeconds(it.roundToInt()) },
+                                    valueRange = 1f..12f,
+                                    steps = 10,
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    listOf(2 to "2s", 4 to "4s", 6 to "6s", 8 to "8s", 12 to "12s").forEach { (sec, label) ->
+                                        val isSelected = savedCrossfade == sec
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(
+                                                    if (isSelected) MaterialTheme.colorScheme.primary
+                                                    else MaterialTheme.colorScheme.surfaceVariant,
+                                                )
+                                                .clickable { AppSettings.setCrossfadeSeconds(sec) }
+                                                .padding(vertical = 6.dp),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text(
+                                                text = label,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = if (isSelected) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Normal,
+                                                color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            if (transitionStyle == AppSettings.TransitionStyle.AUTOMIX) {
+                                RowDivider()
+                                SettingsRow(
+                                    icon = Icons.Rounded.Tune,
+                                    title = "Automix performance",
+                                    subtitle = "Sets how much CPU background analysis may use",
+                                    value = automixPerformance.title,
+                                    trailing = { Chevron() },
+                                    onClick = { currentSubScreen = SettingsSubScreen.AUTOMIX_PERFORMANCE },
+                                )
+                            }
+                        }
                         RowDivider()
                         SettingsRow(
                             icon = Icons.Rounded.GraphicEq,
@@ -1620,6 +1639,23 @@ fun SettingsScreen(
                                 )
                             },
                             onClick = { AppSettings.setConvertVideoToAudio(!convertVideoToAudio) },
+                        )
+                        RowDivider()
+                        SettingsRow(
+                            icon = Icons.Rounded.Fullscreen,
+                            title = "Open full player on song tap",
+                            subtitle = "Expand player immediately when tapping a song (off = play in Mini Player)",
+                            trailing = {
+                                Switch(
+                                    checked = openPlayerOnSongSelect,
+                                    onCheckedChange = AppSettings::setOpenPlayerOnSongSelect,
+                                    colors = SwitchDefaults.colors(
+                                        checkedTrackColor = MaterialTheme.colorScheme.primary,
+                                        checkedBorderColor = MaterialTheme.colorScheme.primary,
+                                    ),
+                                )
+                            },
+                            onClick = { AppSettings.setOpenPlayerOnSongSelect(!openPlayerOnSongSelect) },
                         )
                         RowDivider()
                         SettingsRow(
@@ -1749,22 +1785,6 @@ fun SettingsScreen(
                             },
                             trailing = { Chevron() },
                             onClick = onTranslationLanguage,
-                        )
-                        RowDivider()
-                        SettingsRow(
-                            icon = Icons.Rounded.Key,
-                            title = stringResource(R.string.paxsenix_api_key),
-                            subtitle = if (paxSenixApiKey.isNotBlank()) stringResource(R.string.paxsenix_api_key_configured) else "Optional key for Spotify and PaxSenix lyrics",
-                            trailing = { Chevron() },
-                            onClick = { showPaxSenixKeyDialog = true },
-                        )
-                        RowDivider()
-                        SettingsRow(
-                            icon = Icons.Rounded.Key,
-                            title = stringResource(R.string.musixmatch_user_token),
-                            subtitle = if (musixmatchUserToken.isNotBlank()) "Token configured" else stringResource(R.string.musixmatch_user_token_subtitle),
-                            trailing = { Chevron() },
-                            onClick = { showMusixmatchTokenDialog = true },
                         )
                         RowDivider()
                         SettingsRow(
@@ -1952,8 +1972,12 @@ fun SettingsScreen(
                                 DownloadNetwork.WIFI_ONLY -> Icons.Rounded.Wifi
                                 DownloadNetwork.CELLULAR_ONLY -> Icons.Rounded.SignalCellularAlt
                             },
-                            title = stringResource(R.string.download_network_title),
-                            value = downloadNetwork.localizedLabel(),
+                            title = "Download network",
+                            value = when (downloadNetwork) {
+                                DownloadNetwork.BOTH -> "Wi-Fi & Mobile"
+                                DownloadNetwork.WIFI_ONLY -> "Wi-Fi only"
+                                DownloadNetwork.CELLULAR_ONLY -> "Mobile only"
+                            },
                             subtitle = stringResource(R.string.blocking).takeIf { !AppSettings.downloadsAllowedNow && metered == true },
                             onClick = { pickingDownloadNetwork = true },
                         )
@@ -1978,10 +2002,30 @@ fun SettingsScreen(
                     val mb = (cacheLimitBytes / (1024L * 1024L)).toInt()
                     val warning = mb >= CACHE_WARNING_MB
 
+                    var storageRefreshTick by remember { mutableStateOf(0) }
+                    var storageStats by remember { mutableStateOf<DhvaniStorageStats?>(null) }
+                    var confirmClearSongCache by remember { mutableStateOf(false) }
+                    var confirmClearImageCache by remember { mutableStateOf(false) }
+
+                    LaunchedEffect(storageRefreshTick) {
+                        storageStats = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            computeDhvaniStorageStats(context)
+                        }
+                    }
+
                     SettingsGroup(
                         header = stringResource(R.string.storage),
                         footer = "Downloaded audio kept on disk for instant seeking, offline playback and replays",
                     ) {
+                        SettingsRow(
+                            icon = Icons.Rounded.Download,
+                            title = "Downloads",
+                            subtitle = storageStats?.let {
+                                "${formatBytesCompact(it.downloadsBytes)} · ${it.downloadsCount} ${if (it.downloadsCount == 1) "song" else "songs"} · Music/DhvaniMusic"
+                            } ?: "Calculatingâ€¦ · Music/DhvaniMusic",
+                            onClick = {},
+                        )
+                        RowDivider()
                         SettingsRow(
                             icon = Icons.Rounded.Refresh,
                             title = "Show cached songs folder",
@@ -2017,24 +2061,70 @@ fun SettingsScreen(
                             icon = Icons.Rounded.DeleteSweep,
                             title = stringResource(R.string.clear_song_cache),
                             subtitle = stringResource(R.string.clear_song_cache_subtitle),
-                            onClick = {
-                                AudioCache.clear {
-                                    Toast.makeText(context, "Song cache cleared", Toast.LENGTH_SHORT).show()
-                                }
-                            },
+                            value = storageStats?.let { formatBytesCompact(it.songCacheBytes) },
+                            onClick = { confirmClearSongCache = true },
                         )
                         RowDivider()
                         SettingsRow(
                             icon = Icons.Rounded.DeleteSweep,
                             title = "Clear image cache",
                             subtitle = "Frees space used by album artwork",
-                            onClick = {
-                                runCatching {
-                                    val imageLoader = coil3.SingletonImageLoader.get(context)
-                                    imageLoader.diskCache?.clear()
-                                    imageLoader.memoryCache?.clear()
+                            value = storageStats?.let { formatBytesCompact(it.imageCacheBytes) },
+                            onClick = { confirmClearImageCache = true },
+                        )
+                        storageStats?.let { stats ->
+                            RowDivider()
+                            StorageBreakdownSection(stats = stats)
+                        }
+                    }
+
+                    if (confirmClearSongCache) {
+                        AlertDialog(
+                            onDismissRequest = { confirmClearSongCache = false },
+                            title = { Text("Clear song cache?") },
+                            text = { Text("This frees ${formatBytesCompact(storageStats?.songCacheBytes ?: 0L)} used by cached streams. Your downloaded songs in Music/DhvaniMusic will not be removed.") },
+                            confirmButton = {
+                                TextButton(onClick = {
+                                    confirmClearSongCache = false
+                                    AudioCache.clear {
+                                        storageRefreshTick++
+                                        Toast.makeText(context, "Song cache cleared", Toast.LENGTH_SHORT).show()
+                                    }
+                                }) {
+                                    Text("Clear")
                                 }
-                                Toast.makeText(context, "Image cache cleared", Toast.LENGTH_SHORT).show()
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { confirmClearSongCache = false }) {
+                                    Text("Cancel")
+                                }
+                            },
+                        )
+                    }
+
+                    if (confirmClearImageCache) {
+                        AlertDialog(
+                            onDismissRequest = { confirmClearImageCache = false },
+                            title = { Text("Clear image cache?") },
+                            text = { Text("This frees ${formatBytesCompact(storageStats?.imageCacheBytes ?: 0L)} used by cached album artwork.") },
+                            confirmButton = {
+                                TextButton(onClick = {
+                                    confirmClearImageCache = false
+                                    runCatching {
+                                        val imageLoader = coil3.SingletonImageLoader.get(context)
+                                        imageLoader.diskCache?.clear()
+                                        imageLoader.memoryCache?.clear()
+                                    }
+                                    storageRefreshTick++
+                                    Toast.makeText(context, "Image cache cleared", Toast.LENGTH_SHORT).show()
+                                }) {
+                                    Text("Clear")
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { confirmClearImageCache = false }) {
+                                    Text("Cancel")
+                                }
                             },
                         )
                     }
@@ -2188,6 +2278,23 @@ fun SettingsScreen(
                             },
                             onClick = { AppSettings.setResumeOnBluetooth(!resumeOnBluetooth) },
                         )
+                        RowDivider()
+                        SettingsRow(
+                            icon = Icons.Rounded.Headphones,
+                            title = "Continue on Bluetooth disconnect",
+                            subtitle = "Keep playing on speaker when Bluetooth disconnects",
+                            trailing = {
+                                Switch(
+                                    checked = continueOnBluetoothDisconnect,
+                                    onCheckedChange = AppSettings::setContinueOnBluetoothDisconnect,
+                                    colors = SwitchDefaults.colors(
+                                        checkedTrackColor = MaterialTheme.colorScheme.primary,
+                                        checkedBorderColor = MaterialTheme.colorScheme.primary,
+                                    ),
+                                )
+                            },
+                            onClick = { AppSettings.setContinueOnBluetoothDisconnect(!continueOnBluetoothDisconnect) },
+                        )
                     }
 
                     SettingsGroup(header = "Android Auto") {
@@ -2218,26 +2325,384 @@ fun SettingsScreen(
                 }
 
                 SettingsSubScreen.BACKUP_RESTORE -> {
+                    val backupPrefs = remember {
+                        context.getSharedPreferences("dhvani_backup_prefs", android.content.Context.MODE_PRIVATE)
+                    }
+                    var backupDownloadedData by remember {
+                        mutableStateOf(backupPrefs.getBoolean("backup_downloaded_data", true))
+                    }
+                    var autoBackupEnabled by remember {
+                        mutableStateOf(backupPrefs.getBoolean("auto_backup", true))
+                    }
                     SettingsGroup(
-                        header = "Backup and restore (Unified JSON)",
-                        footer = "Exports your complete settings and listening history into a single unified JSON backup file.",
+                        header = "BACKUP",
                     ) {
                         SettingsRow(
+                            icon = Icons.Rounded.CloudDownload,
+                            title = "Backup downloaded data",
+                            subtitle = "Backup all downloaded songs' data",
+                            trailing = {
+                                Switch(
+                                    checked = backupDownloadedData,
+                                    onCheckedChange = { enabled ->
+                                        backupDownloadedData = enabled
+                                        backupPrefs.edit().putBoolean("backup_downloaded_data", enabled).apply()
+                                    },
+                                    colors = SwitchDefaults.colors(
+                                        checkedTrackColor = MaterialTheme.colorScheme.primary,
+                                        checkedBorderColor = MaterialTheme.colorScheme.primary,
+                                    ),
+                                )
+                            },
+                            onClick = {
+                                val next = !backupDownloadedData
+                                backupDownloadedData = next
+                                backupPrefs.edit().putBoolean("backup_downloaded_data", next).apply()
+                            },
+                        )
+                        RowDivider()
+                        SettingsRow(
+                            icon = Icons.Rounded.Refresh,
+                            title = "Auto backup",
+                            subtitle = "Automatically backup your data to Downloads/Dhvani Music folder",
+                            trailing = {
+                                Switch(
+                                    checked = autoBackupEnabled,
+                                    onCheckedChange = { enabled ->
+                                        autoBackupEnabled = enabled
+                                        backupPrefs.edit().putBoolean("auto_backup", enabled).apply()
+                                    },
+                                    colors = SwitchDefaults.colors(
+                                        checkedTrackColor = MaterialTheme.colorScheme.primary,
+                                        checkedBorderColor = MaterialTheme.colorScheme.primary,
+                                    ),
+                                )
+                            },
+                            onClick = {
+                                val next = !autoBackupEnabled
+                                autoBackupEnabled = next
+                                backupPrefs.edit().putBoolean("auto_backup", next).apply()
+                            },
+                        )
+                        RowDivider()
+                        SettingsRow(
                             icon = Icons.Rounded.FileUpload,
-                            title = stringResource(R.string.export_data),
-                            subtitle = exportStatus,
+                            title = "Backup",
+                            subtitle = exportStatus?.takeIf { it.isNotBlank() } ?: "Save all your playlist data",
                             onClick = { exportPicker.launch(Backup.suggestedName()) },
                         )
                         RowDivider()
                         SettingsRow(
-                            icon = Icons.Rounded.FileDownload,
-                            title = stringResource(R.string.import_data),
-                            subtitle = importStatus,
+                            icon = Icons.Rounded.History,
+                            title = "Restore Your Data",
+                            subtitle = importStatus?.takeIf { it.isNotBlank() } ?: "Restore your saved data",
                             onClick = { confirmImport = true },
                         )
                     }
+                }
 
+                SettingsSubScreen.PLAYBACK_REPORT -> {
+                    val clipboardManager = androidx.compose.ui.platform.LocalClipboardManager.current
+                    val reportEntries by androidx.compose.runtime.produceState(
+                        initialValue = PlaybackReportStore.entries(),
+                    ) {
+                        PlaybackReportStore.entriesFlow.collect { value = it }
+                    }
+                    val cm = remember {
+                        context.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+                    }
+                    val caps = cm?.getNetworkCapabilities(cm.activeNetwork)
+                    val netLabel = when {
+                        caps?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) == true -> "Wi-Fi"
+                        caps?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) == true -> "Mobile"
+                        else -> "Offline"
+                    }
+                    val regionLabel = "${Locale.getDefault().country.ifBlank { "IN" }} / ${Locale.getDefault().language.ifBlank { "en" }}"
+                    val hasIpv6 = remember {
+                        runCatching {
+                            java.net.NetworkInterface.getNetworkInterfaces()?.toList()?.any { ni ->
+                                ni.isUp && !ni.isLoopback && ni.inetAddresses.toList().any { it is java.net.Inet6Address }
+                            } == true
+                        }.getOrDefault(false)
+                    }
+                    val ipv6Label = if (hasIpv6) "yes" else "no"
+                    val nerdStats by androidx.compose.runtime.produceState(
+                        initialValue = com.music.dhvani.data.NerdStats.current.value,
+                    ) {
+                        com.music.dhvani.data.NerdStats.current.collect { value = it }
+                    }
+                    val actualKbps = nerdStats?.bitrateKbps
+                    val qualityLabel = if (actualKbps != null && actualKbps > 0) {
+                        val actualTier = when {
+                            actualKbps >= 700 -> "Lossless"
+                            actualKbps >= 250 -> "High"
+                            else -> "Standard"
+                        }
+                        "$actualTier ($actualKbps kbps)"
+                    } else {
+                        when (AppSettings.effectiveAudioQuality) {
+                            com.music.dhvani.data.settings.AudioQuality.LOW -> "Standard"
+                            com.music.dhvani.data.settings.AudioQuality.HIGH -> "High"
+                            com.music.dhvani.data.settings.AudioQuality.LOSSLESS -> "Lossless"
+                            else -> AppSettings.effectiveAudioQuality.name.lowercase().replaceFirstChar { it.uppercase() }
+                        }
+                    }
 
+                    val reportText = remember(reportEntries, version, netLabel, regionLabel) {
+                        buildString {
+                            appendLine("Dhvani Music Playback Report")
+                            appendLine("Version: $version")
+                            appendLine("Platform: Android")
+                            appendLine("Network: $netLabel")
+                            appendLine("Region: $regionLabel")
+                            appendLine("---")
+                            if (reportEntries.isEmpty()) {
+                                appendLine("No playback events yet.")
+                            } else {
+                                reportEntries.forEach { entry ->
+                                    appendLine("[${entry.eventType}] ${entry.relativeTime} (${entry.wallTime})")
+                                    appendLine("  Title: ${entry.title}")
+                                    appendLine("  ${entry.description}")
+                                    appendLine("  Media ID: ${entry.mediaId}")
+                                    entry.technicalDetail?.let { appendLine("  Details: $it") }
+                                }
+                            }
+                        }
+                    }
+
+                    Text(
+                        text = "This report shows the recent playback events and troubleshooting information from this device. Share it when reporting a playback issue.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    )
+
+                    Spacer(Modifier.height(12.dp))
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Button(
+                            onClick = {
+                                clipboardManager.setText(androidx.compose.ui.text.AnnotatedString(reportText))
+                                android.widget.Toast.makeText(context, "Playback report copied", android.widget.Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary,
+                            ),
+                        ) {
+                            Text("Copy", fontWeight = FontWeight.SemiBold)
+                        }
+                        Button(
+                            onClick = {
+                                runCatching {
+                                    val sendIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(android.content.Intent.EXTRA_TEXT, reportText)
+                                    }
+                                    context.startActivity(android.content.Intent.createChooser(sendIntent, "Share playback report"))
+                                }.onFailure {
+                                    android.widget.Toast.makeText(context, "Unable to open share sheet", android.widget.Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                contentColor = MaterialTheme.colorScheme.onSurface,
+                            ),
+                        ) {
+                            Text("Share", fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+
+                    Spacer(Modifier.height(14.dp))
+
+                    SettingsGroup {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            listOf(
+                                "Version" to version,
+                                "Platform" to "Android",
+                                "IPv6" to ipv6Label,
+                                "Network" to netLabel,
+                                "Quality" to qualityLabel,
+                                "Region" to regionLabel,
+                            ).forEach { (label, value) ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Text(
+                                        text = value,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(16.dp))
+
+                    Text(
+                        text = "Playback Events",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
+
+                    Spacer(Modifier.height(6.dp))
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Latest first",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (reportEntries.isNotEmpty()) {
+                            Text(
+                                text = "Clear",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable { PlaybackReportStore.clear() }
+                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(8.dp))
+
+                    if (reportEntries.isEmpty()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = "No playback events yet",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Text(
+                                text = "Play a song to see playback activity here.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    } else {
+                        SettingsGroup {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                reportEntries.forEachIndexed { idx, entry ->
+                                    var expanded by remember { mutableStateOf(false) }
+                                    val badgeColor = when (entry.severity) {
+                                        PlaybackEventSeverity.SUCCESS -> Color(0xFF34D399)
+                                        PlaybackEventSeverity.WARNING -> Color(0xFFFBBF24)
+                                        PlaybackEventSeverity.ERROR -> Color(0xFFF87171)
+                                        PlaybackEventSeverity.INFO -> MaterialTheme.colorScheme.primary
+                                    }
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .then(
+                                                if (entry.technicalDetail != null) {
+                                                    Modifier.clickable { expanded = !expanded }
+                                                } else Modifier
+                                            ),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                text = entry.eventType,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = badgeColor,
+                                                fontWeight = FontWeight.Bold,
+                                            )
+                                            Text(
+                                                text = entry.relativeTime,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                        Text(
+                                            text = entry.title,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            fontWeight = FontWeight.Medium,
+                                        )
+                                        Text(
+                                            text = entry.description,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        Text(
+                                            text = "Media ID: ${entry.mediaId}  •  Time: ${entry.wallTime}",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                            ),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                                        )
+                                        if (entry.technicalDetail != null && expanded) {
+                                            Text(
+                                                text = entry.technicalDetail,
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                                ),
+                                                color = badgeColor,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(badgeColor.copy(alpha = 0.1f))
+                                                    .padding(8.dp),
+                                            )
+                                        }
+                                    }
+                                    if (idx < reportEntries.lastIndex) {
+                                        RowDivider()
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
 
                 SettingsSubScreen.CHANGELOG -> {
@@ -3097,78 +3562,6 @@ fun SettingsScreen(
         )
     }
 
-    if (showPaxSenixKeyDialog) {
-        var input by remember(paxSenixApiKey) { mutableStateOf(paxSenixApiKey) }
-        AlertDialog(
-            onDismissRequest = { showPaxSenixKeyDialog = false },
-            title = { Text(stringResource(R.string.paxsenix_api_key)) },
-            text = {
-                Column {
-                    Text(
-                        text = "Optional API key for PaxSenix Apple Music, Spotify, and Musixmatch endpoints.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(bottom = 8.dp),
-                    )
-                    OutlinedTextField(
-                        value = input,
-                        onValueChange = { input = it },
-                        singleLine = true,
-                        placeholder = { Text("Paste PaxSenix API key") },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    AppSettings.setPaxSenixApiKey(input)
-                    showPaxSenixKeyDialog = false
-                }) { Text(stringResource(R.string.save)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showPaxSenixKeyDialog = false }) {
-                    Text(stringResource(R.string.cancel))
-                }
-            },
-        )
-    }
-
-    if (showMusixmatchTokenDialog) {
-        var input by remember(musixmatchUserToken) { mutableStateOf(musixmatchUserToken) }
-        AlertDialog(
-            onDismissRequest = { showMusixmatchTokenDialog = false },
-            title = { Text(stringResource(R.string.musixmatch_user_token)) },
-            text = {
-                Column {
-                    Text(
-                        text = "Musixmatch requires a user token to access synced lyrics. You can retrieve your token from the Musixmatch desktop/web app DevTools (search 'usertoken') or Spicetify.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(bottom = 8.dp),
-                    )
-                    OutlinedTextField(
-                        value = input,
-                        onValueChange = { input = it },
-                        singleLine = true,
-                        placeholder = { Text("Paste Musixmatch usertoken") },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    AppSettings.setMusixmatchUserToken(input)
-                    showMusixmatchTokenDialog = false
-                }) { Text(stringResource(R.string.save)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showMusixmatchTokenDialog = false }) {
-                    Text(stringResource(R.string.cancel))
-                }
-            },
-        )
-    }
-
     if (showSpotifyTokenDialog) {
         val isDefaultToken = !isCustomSpotifyToken && spotifySpdcToken == AppSettings.DEFAULT_SPOTIFY_SPDC_TOKEN && spotifySpdcToken.isNotBlank()
         var input by remember(spotifySpdcToken, isCustomSpotifyToken) {
@@ -3205,7 +3598,7 @@ fun SettingsScreen(
                                 syncMessage = null
                                 val res = SpotifyRemoteToken.fetchOrRefresh(force = true)
                                 isSyncing = false
-                                syncMessage = if (res.isSuccess) "✓ Synced successfully from cloud!" else "✗ ${res.exceptionOrNull()?.message ?: "Failed"}"
+                                syncMessage = if (res.isSuccess) "âœ“ Synced successfully from cloud!" else "âœ— ${res.exceptionOrNull()?.message ?: "Failed"}"
                             }
                         },
                         enabled = !isSyncing,
@@ -3226,7 +3619,7 @@ fun SettingsScreen(
                         Text(
                             text = msg,
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (msg.startsWith("✓")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                            color = if (msg.startsWith("âœ“")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
                         )
                     }
 
@@ -3303,6 +3696,7 @@ enum class SettingsSubScreen(val title: String) {
     CAR_DEVICES("Car and external devices"),
     BACKUP_RESTORE("Backup and restore"),
     CHANGELOG("Changelog"),
+    PLAYBACK_REPORT("Playback report"),
     ABOUT("About"),
 }
 
@@ -3345,47 +3739,39 @@ private fun MeldSettingsGroup(
         }
 
         Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(22.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
         ) {
             items.forEachIndexed { index, item ->
-                val shape = when {
-                    items.size == 1 -> RoundedCornerShape(24.dp)
-                    index == 0 -> RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 6.dp, bottomEnd = 6.dp)
-                    index == items.size - 1 -> RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 24.dp, bottomEnd = 24.dp)
-                    else -> RoundedCornerShape(6.dp)
+                if (index > 0) {
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+                    )
                 }
-
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(shape)
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
                         .clickable(onClick = item.onClick)
                         .padding(horizontal = 18.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = item.icon,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
+                    Icon(
+                        imageVector = item.icon,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
+                        modifier = Modifier.size(22.dp),
+                    )
 
                     Spacer(Modifier.width(16.dp))
 
                     Column(Modifier.weight(1f)) {
                         Text(
                             text = item.title,
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.5.sp),
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -3514,6 +3900,138 @@ private fun formatCacheSize(mb: Int): String {
     return if (gb == gb.toInt().toFloat()) "${gb.toInt()} GB" else "%.1f GB".format(Locale.ROOT, gb)
 }
 
+private data class DhvaniStorageStats(
+    val downloadsBytes: Long,
+    val downloadsCount: Int,
+    val songCacheBytes: Long,
+    val imageCacheBytes: Long,
+    val databaseBytes: Long,
+    val freeBytes: Long,
+    val totalBytes: Long,
+) {
+    val otherAppBytes: Long
+        get() = (totalBytes - freeBytes - downloadsBytes - songCacheBytes - imageCacheBytes - databaseBytes).coerceAtLeast(0L)
+}
+
+private fun dirStats(dir: java.io.File): Pair<Long, Int> {
+    if (!dir.exists()) return 0L to 0
+    var bytes = 0L
+    var count = 0
+    dir.walkTopDown().forEach { f ->
+        if (f.isFile) {
+            bytes += f.length()
+            count++
+        }
+    }
+    return bytes to count
+}
+
+private fun computeDhvaniStorageStats(context: android.content.Context): DhvaniStorageStats {
+    val downloadsDir = java.io.File(
+        android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_MUSIC),
+        "DhvaniMusic",
+    )
+    val (downloadsBytes, downloadsCount) = runCatching { dirStats(downloadsDir) }.getOrDefault(0L to 0)
+    val (songCacheBytes, _) = runCatching { dirStats(java.io.File(context.cacheDir, "audio")) }.getOrDefault(0L to 0)
+    val imageCacheBytes = runCatching {
+        coil3.SingletonImageLoader.get(context).diskCache?.size ?: 0L
+    }.getOrDefault(0L)
+    val dbDir = java.io.File(context.applicationInfo.dataDir, "databases")
+    val (databaseBytes, _) = runCatching { dirStats(dbDir) }.getOrDefault(0L to 0)
+    val (totalBytes, freeBytes) = runCatching {
+        val stat = android.os.StatFs(android.os.Environment.getExternalStorageDirectory().path)
+        stat.totalBytes.coerceAtLeast(1L) to stat.availableBytes.coerceAtLeast(0L)
+    }.getOrElse {
+        context.cacheDir.totalSpace.coerceAtLeast(1L) to context.cacheDir.usableSpace.coerceAtLeast(0L)
+    }
+    return DhvaniStorageStats(
+        downloadsBytes = downloadsBytes,
+        downloadsCount = downloadsCount,
+        songCacheBytes = songCacheBytes,
+        imageCacheBytes = imageCacheBytes,
+        databaseBytes = databaseBytes,
+        freeBytes = freeBytes,
+        totalBytes = totalBytes,
+    )
+}
+
+private fun formatBytesCompact(bytes: Long): String {
+    val mb = bytes / (1000.0 * 1000.0)
+    if (mb < 1000.0) return "${mb.roundToInt()} MB"
+    val gb = mb / 1000.0
+    return "%.1f GB".format(Locale.ROOT, gb)
+}
+
+@Composable
+private fun StorageBreakdownSection(stats: DhvaniStorageStats) {
+    val total = stats.totalBytes.toFloat().coerceAtLeast(1f)
+    val segments = listOf(
+        Triple("Other app", stats.otherAppBytes, Color(0xFFA9B4E8)),
+        Triple("Downloads", stats.downloadsBytes, Color(0xFF34D399)),
+        Triple("Song cache", stats.songCacheBytes, Color(0xFFFBBF24)),
+        Triple("Image cache", stats.imageCacheBytes, Color(0xFFC084FC)),
+        Triple("App database", stats.databaseBytes, Color(0xFFF3F4F6)),
+        Triple("Free space", stats.freeBytes, Color(0xFF374151)),
+    )
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(10.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(Color(0xFF2B313C)),
+        ) {
+            segments.forEach { (_, bytes, color) ->
+                val rawFraction = bytes / total
+                if (rawFraction > 0.004f) {
+                    Box(
+                        modifier = Modifier
+                            .height(10.dp)
+                            .weight(rawFraction)
+                            .background(color),
+                    )
+                }
+            }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            segments.forEach { (label, bytes, color) ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(9.dp)
+                                .clip(CircleShape)
+                                .background(color),
+                        )
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Text(
+                        text = formatBytesCompact(bytes),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
 /** Who you're signed in as, straight from YouTube Music's account menu. */
 @Composable
 internal fun AccountCard(
@@ -3615,7 +4133,7 @@ private fun QualitySheet(
         HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline)
 
         // Best first — the option most people want shouldn't be last.
-        AudioQuality.entries.reversed().forEach { quality ->
+        AudioQuality.entries.filter { it != AudioQuality.MEDIUM }.reversed().forEach { quality ->
             val chosen = quality == selected
             Row(
                 modifier = Modifier
@@ -3899,6 +4417,7 @@ internal fun RowDivider() {
 internal fun SettingsRow(
     icon: ImageVector? = null,
     iconPainter: Painter? = null,
+    iconTint: Color? = null,
     title: String,
     subtitle: String? = null,
     subtitleContent: (@Composable () -> Unit)? = null,
@@ -3921,7 +4440,7 @@ internal fun SettingsRow(
             Icon(
                 painter = iconPainter,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onBackground,
+                tint = iconTint ?: MaterialTheme.colorScheme.onBackground,
                 modifier = Modifier.size(ICON_SIZE),
             )
             Spacer(Modifier.width(ICON_GAP))
@@ -3929,7 +4448,7 @@ internal fun SettingsRow(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onBackground,
+                tint = iconTint ?: MaterialTheme.colorScheme.onBackground,
                 modifier = Modifier.size(ICON_SIZE),
             )
             Spacer(Modifier.width(ICON_GAP))
@@ -3938,7 +4457,7 @@ internal fun SettingsRow(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp),
                     color = MaterialTheme.colorScheme.onBackground,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -4078,7 +4597,7 @@ internal fun SliderRow(
             Column(Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp),
                     color = MaterialTheme.colorScheme.onBackground,
                 )
                 if (subtitle != null) {
@@ -4194,5 +4713,71 @@ internal fun SegmentedControl(
                 )
             }
         }
+    }
+}
+
+enum class PlaybackEventSeverity {
+    INFO,
+    SUCCESS,
+    WARNING,
+    ERROR,
+}
+
+data class PlaybackReportEntry(
+    val eventType: String,
+    val severity: PlaybackEventSeverity,
+    val title: String,
+    val description: String,
+    val mediaId: String,
+    val wallTime: String,
+    val relativeTime: String,
+    val technicalDetail: String? = null,
+)
+
+object PlaybackReportStore {
+    private val _entries = kotlinx.coroutines.flow.MutableStateFlow<List<PlaybackReportEntry>>(emptyList())
+    val entriesFlow: kotlinx.coroutines.flow.StateFlow<List<PlaybackReportEntry>> = _entries
+    private var sessionStartElapsedMs: Long = 0L
+    private val timeFormatter = java.text.SimpleDateFormat("hh:mm:ss a", Locale.getDefault())
+
+    fun startNewSession() {
+        sessionStartElapsedMs = android.os.SystemClock.elapsedRealtime()
+    }
+
+    fun record(
+        eventType: String,
+        severity: PlaybackEventSeverity = PlaybackEventSeverity.INFO,
+        title: String?,
+        description: String,
+        mediaId: String?,
+        technicalDetail: String? = null,
+    ) {
+        val elapsedNow = android.os.SystemClock.elapsedRealtime()
+        if (sessionStartElapsedMs == 0L) {
+            sessionStartElapsedMs = elapsedNow
+        }
+        val sec = ((elapsedNow - sessionStartElapsedMs).coerceAtLeast(0L)) / 1000.0
+        val relative = "+%.1fs".format(Locale.ROOT, sec)
+        val wall = synchronized(timeFormatter) {
+            timeFormatter.format(java.util.Date())
+        }
+        val entry = PlaybackReportEntry(
+            eventType = eventType,
+            severity = severity,
+            title = title?.takeIf { it.isNotBlank() } ?: "Unknown track",
+            description = description,
+            mediaId = mediaId?.takeIf { it.isNotBlank() } ?: "unknown",
+            wallTime = wall,
+            relativeTime = relative,
+            technicalDetail = technicalDetail?.takeIf { it.isNotBlank() },
+        )
+        _entries.value = (listOf(entry) + _entries.value).take(50)
+    }
+
+    fun entries(): List<PlaybackReportEntry> = _entries.value
+
+    fun clear() {
+        _entries.value = emptyList()
+        sessionStartElapsedMs = 0L
     }
 }

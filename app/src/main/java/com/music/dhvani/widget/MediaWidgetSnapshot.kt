@@ -35,6 +35,10 @@ internal data class MediaWidgetSnapshot(
     val isPlaying: Boolean,
     val hasPrevious: Boolean,
     val hasNext: Boolean,
+    val lyric1: String = "",
+    val lyric2: String = "",
+    val lyric3: String = "",
+    val lyric4: String = "",
 ) {
     /** Whether there is a track to draw at all. */
     val hasTrack: Boolean get() = mediaId != null
@@ -58,6 +62,10 @@ internal data class MediaWidgetSnapshot(
                 .putString(KEY_ARTIST, snapshot.artist)
                 .putString(KEY_ARTWORK, snapshot.artworkUrl)
                 .putBoolean(KEY_PLAYING, snapshot.isPlaying)
+                .putString(KEY_LYRIC_1, snapshot.lyric1)
+                .putString(KEY_LYRIC_2, snapshot.lyric2)
+                .putString(KEY_LYRIC_3, snapshot.lyric3)
+                .putString(KEY_LYRIC_4, snapshot.lyric4)
                 .putBoolean(KEY_HAS_PREVIOUS, snapshot.hasPrevious)
                 .putBoolean(KEY_HAS_NEXT, snapshot.hasNext)
                 .apply()
@@ -89,6 +97,10 @@ internal data class MediaWidgetSnapshot(
                     isPlaying = prefs.getBoolean(KEY_PLAYING, false),
                     hasPrevious = prefs.getBoolean(KEY_HAS_PREVIOUS, false),
                     hasNext = prefs.getBoolean(KEY_HAS_NEXT, false),
+                    lyric1 = prefs.getString(KEY_LYRIC_1, "").orEmpty(),
+                    lyric2 = prefs.getString(KEY_LYRIC_2, "").orEmpty(),
+                    lyric3 = prefs.getString(KEY_LYRIC_3, "").orEmpty(),
+                    lyric4 = prefs.getString(KEY_LYRIC_4, "").orEmpty(),
                 )
             }
             return fromLastPlayed() ?: EMPTY
@@ -114,6 +126,10 @@ internal data class MediaWidgetSnapshot(
             context.getSharedPreferences("dhvani_widget", Context.MODE_PRIVATE)
 
         private const val KEY_MEDIA_ID = "media_id"
+        private const val KEY_LYRIC_1 = "lyric_1"
+        private const val KEY_LYRIC_2 = "lyric_2"
+        private const val KEY_LYRIC_3 = "lyric_3"
+        private const val KEY_LYRIC_4 = "lyric_4"
         private const val KEY_TITLE = "title"
         private const val KEY_ARTIST = "artist"
         private const val KEY_ARTWORK = "artwork"

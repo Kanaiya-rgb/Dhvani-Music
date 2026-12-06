@@ -258,16 +258,33 @@ private const val DRIFT_RADIANS = (PI * 0.45f).toFloat()
  * purple. So the whole swatch list is read instead, and any shortfall is
  * derived from the art's own colours rather than borrowed.
  */
-private fun paletteOf(bitmap: Bitmap): List<Color> {
-    fun swatchesOf(builder: Palette.Builder): List<Color> =
+internal fun paletteOf(bitmap: Bitmap): List<Color> {
+    val safeBitmap = try {
+        if (bitmap.config == Bitmap.Config.HARDWARE) {
+            bitmap.copy(Bitmap.Config.ARGB_8888, false) ?: bitmap
+        } else {
+            bitmap
+        }
+    } catch (_: Throwable) {
+        bitmap
+    }
+
+    fun swatchesOf(builder: Palette.Builder): List<Color> = try {
         builder.maximumColorCount(24).generate().swatches
             .sortedByDescending { it.population }
             .map { Color(it.rgb) }
+    } catch (_: Throwable) {
+        emptyList()
+    }
 
-    val found = swatchesOf(Palette.from(bitmap)).ifEmpty {
-        // The default filter discards near-black and near-white, which on a
-        // monochrome sleeve can be everything there is.
-        swatchesOf(Palette.from(bitmap).clearFilters())
+    val found = try {
+        swatchesOf(Palette.from(safeBitmap)).ifEmpty {
+            // The default filter discards near-black and near-white, which on a
+            // monochrome sleeve can be everything there is.
+            swatchesOf(Palette.from(safeBitmap).clearFilters())
+        }
+    } catch (_: Throwable) {
+        emptyList()
     }
 
     val distinct = found.distinctEnough()

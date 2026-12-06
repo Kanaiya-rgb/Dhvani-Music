@@ -396,11 +396,34 @@ class PlaybackService : MediaSessionService() {
      * — and this has to move with it. It is attached to exactly one player at a
      * time: the one [player] names.
      */
+    private var lastReportedPlayingId: String? = null
+
     private val playbackListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             // The player this fired on, which is by definition the one the
             // session is currently pointed at.
             val exoPlayer = player ?: return
+            val currentItem = exoPlayer.currentMediaItem
+            val currentId = currentItem?.mediaId
+            if (isPlaying && currentId != null && currentId != lastReportedPlayingId) {
+                lastReportedPlayingId = currentId
+                com.music.dhvani.ui.screens.PlaybackReportStore.record(
+                    eventType = "PLAYBACK_STARTED",
+                    severity = com.music.dhvani.ui.screens.PlaybackEventSeverity.SUCCESS,
+                    title = currentItem.mediaMetadata.title?.toString(),
+                    description = "Playback started successfully",
+                    mediaId = currentId,
+                )
+            } else if (!isPlaying && exoPlayer.playbackState == Player.STATE_READY && currentId != null) {
+                lastReportedPlayingId = null
+                com.music.dhvani.ui.screens.PlaybackReportStore.record(
+                    eventType = "PLAYBACK_PAUSED",
+                    severity = com.music.dhvani.ui.screens.PlaybackEventSeverity.INFO,
+                    title = currentItem.mediaMetadata.title?.toString(),
+                    description = "Playback paused",
+                    mediaId = currentId,
+                )
+            }
             // The only number that describes what a listener actually
             // waits through. Every other timing in this app measures one
             // leg of getting a track started — a resolve, a client walk, an
@@ -538,6 +561,21 @@ class PlaybackService : MediaSessionService() {
                 swappingMediaId = null
                 return
             }
+            mediaItem?.mediaId?.let { id ->
+                com.music.dhvani.ui.screens.PlaybackReportStore.startNewSession()
+                val (evType, desc) = when (reason) {
+                    Player.MEDIA_ITEM_TRANSITION_REASON_SEEK -> "TRACK_SKIPPED" to "User skipped to another track"
+                    Player.MEDIA_ITEM_TRANSITION_REASON_AUTO -> "TRACK_SELECTED" to "Advanced to next track in queue"
+                    else -> "PLAYBACK_REQUESTED" to "Playback requested"
+                }
+                com.music.dhvani.ui.screens.PlaybackReportStore.record(
+                    eventType = evType,
+                    severity = com.music.dhvani.ui.screens.PlaybackEventSeverity.INFO,
+                    title = mediaItem.mediaMetadata.title?.toString(),
+                    description = desc,
+                    mediaId = id,
+                )
+            }
             overlayManager?.onSongChanged(mediaItem?.toSong())
 
             // No crossfade case to allow for here any more. A blended advance
@@ -571,6 +609,14 @@ class PlaybackService : MediaSessionService() {
             // The player this fired on, which is by definition the one the
             // session is currently pointed at.
             val exoPlayer = player ?: return
+            com.music.dhvani.ui.screens.PlaybackReportStore.record(
+                eventType = "LOAD_ERROR",
+                severity = com.music.dhvani.ui.screens.PlaybackEventSeverity.ERROR,
+                title = exoPlayer.currentMediaItem?.mediaMetadata?.title?.toString(),
+                description = "Playback failed",
+                mediaId = exoPlayer.currentMediaItem?.mediaId,
+                technicalDetail = "${error.errorCodeName}: ${error.cause?.javaClass?.simpleName ?: error.message ?: "Playback error"}",
+            )
             overlayManager?.onPlayerError(error.message ?: "Playback error")
             recoverFrom(error, exoPlayer)
         }
@@ -582,6 +628,44 @@ class PlaybackService : MediaSessionService() {
             // session is currently pointed at.
             val exoPlayer = player ?: return
             overlayManager?.onPlaybackStateChanged(state)
+            val currentItem = exoPlayer.currentMediaItem
+            when (state) {
+                Player.STATE_BUFFERING -> com.music.dhvani.ui.screens.PlaybackReportStore.record(
+                    eventType = "BUFFERING",
+                    severity = com.music.dhvani.ui.screens.PlaybackEventSeverity.WARNING,
+                    title = currentItem?.mediaMetadata?.title?.toString(),
+                    description = "Buffering audio stream",
+                    mediaId = currentItem?.mediaId,
+                )
+                Player.STATE_READY -> {
+                    com.music.dhvani.ui.screens.PlaybackReportStore.record(
+                        eventType = "AUDIO_LOADED",
+                        severity = com.music.dhvani.ui.screens.PlaybackEventSeverity.INFO,
+                        title = currentItem?.mediaMetadata?.title?.toString(),
+                        description = "Audio ready to play",
+                        mediaId = currentItem?.mediaId,
+                    )
+                    val readyId = currentItem?.mediaId
+                    if (exoPlayer.playWhenReady && readyId != null && readyId != lastReportedPlayingId) {
+                        lastReportedPlayingId = readyId
+                        com.music.dhvani.ui.screens.PlaybackReportStore.record(
+                            eventType = "PLAYBACK_STARTED",
+                            severity = com.music.dhvani.ui.screens.PlaybackEventSeverity.SUCCESS,
+                            title = currentItem.mediaMetadata.title?.toString(),
+                            description = "Playback started successfully",
+                            mediaId = readyId,
+                        )
+                    }
+                }
+                Player.STATE_ENDED -> com.music.dhvani.ui.screens.PlaybackReportStore.record(
+                    eventType = "PLAYBACK_COMPLETED",
+                    severity = com.music.dhvani.ui.screens.PlaybackEventSeverity.SUCCESS,
+                    title = currentItem?.mediaMetadata?.title?.toString(),
+                    description = "Playback completed",
+                    mediaId = currentItem?.mediaId,
+                )
+                else -> Unit
+            }
             if (state == Player.STATE_BUFFERING && exoPlayer.playWhenReady) {
                 scheduleBufferingStallWatchdog(exoPlayer)
             } else {
@@ -779,8 +863,69 @@ class PlaybackService : MediaSessionService() {
 
         // Ensure critical playback stores are ready even if service was restarted by Android OS directly
         AudioCache.init(this)
+        OutputDeviceCapability.init(this)
         LastPlayed.init(this)
         OriginalVersion.init(this)
+
+        kotlinx.coroutines.CoroutineScope(Dispatchers.Main).launch {
+            com.music.dhvani.data.settings.AppSettings.continueOnBluetoothDisconnect.collect { continueOnDisconnect ->
+                player?.setHandleAudioBecomingNoisy(!continueOnDisconnect)
+            }
+        }
+
+        kotlinx.coroutines.CoroutineScope(Dispatchers.Main).launch {
+            var lastCapable = com.music.dhvani.data.settings.AppSettings.isOutputHiResCapable.value
+            com.music.dhvani.data.settings.AppSettings.isOutputHiResCapable.collect { capable ->
+                if (capable != lastCapable) {
+                    lastCapable = capable
+                    val rawQuality = when {
+                        com.music.dhvani.data.settings.AppSettings.isWifiConnected.value == true ->
+                            com.music.dhvani.data.settings.AppSettings.audioQualityWifi.value
+                        com.music.dhvani.data.settings.AppSettings.isCellularConnected.value == true ->
+                            com.music.dhvani.data.settings.AppSettings.audioQualityCellular.value
+                        com.music.dhvani.data.settings.AppSettings.meteredConnection.value == false ->
+                            com.music.dhvani.data.settings.AppSettings.audioQualityWifi.value
+                        else -> com.music.dhvani.data.settings.AppSettings.audioQualityCellular.value
+                    }
+                    if (rawQuality == com.music.dhvani.data.settings.AudioQuality.LOSSLESS &&
+                        com.music.dhvani.data.settings.AppSettings.autoLosslessByOutput.value &&
+                        player?.currentMediaItem != null
+                    ) {
+                        swapCurrentQuality(if (capable) "LOSSLESS" else "HIGH_QUALITY")
+                    }
+                }
+            }
+        }
+
+        kotlinx.coroutines.CoroutineScope(Dispatchers.Main).launch {
+            com.music.dhvani.data.settings.AppSettings.continueOnBluetoothDisconnect.collect { continueOnDisconnect ->
+                player?.setHandleAudioBecomingNoisy(!continueOnDisconnect)
+            }
+        }
+
+        kotlinx.coroutines.CoroutineScope(Dispatchers.Main).launch {
+            var lastCapable = com.music.dhvani.data.settings.AppSettings.isOutputHiResCapable.value
+            com.music.dhvani.data.settings.AppSettings.isOutputHiResCapable.collect { capable ->
+                if (capable != lastCapable) {
+                    lastCapable = capable
+                    val rawQuality = when {
+                        com.music.dhvani.data.settings.AppSettings.isWifiConnected.value == true ->
+                            com.music.dhvani.data.settings.AppSettings.audioQualityWifi.value
+                        com.music.dhvani.data.settings.AppSettings.isCellularConnected.value == true ->
+                            com.music.dhvani.data.settings.AppSettings.audioQualityCellular.value
+                        com.music.dhvani.data.settings.AppSettings.meteredConnection.value == false ->
+                            com.music.dhvani.data.settings.AppSettings.audioQualityWifi.value
+                        else -> com.music.dhvani.data.settings.AppSettings.audioQualityCellular.value
+                    }
+                    if (rawQuality == com.music.dhvani.data.settings.AudioQuality.LOSSLESS &&
+                        com.music.dhvani.data.settings.AppSettings.autoLosslessByOutput.value &&
+                        player?.currentMediaItem != null
+                    ) {
+                        swapCurrentQuality(if (capable) "LOSSLESS" else "HIGH_QUALITY")
+                    }
+                }
+            }
+        }
 
         // First, because everything below assumes it is standing up fresh and
         // one of the two ways this service starts does not give it that.
@@ -1272,6 +1417,11 @@ class PlaybackService : MediaSessionService() {
                     spareFilter.setCutoffs(lowPassHz, highPassHz)
             },
             analysisRunningFor = { item -> trackAnalyzer.isAnalysing(item.mediaId) },
+            mixWaveform = { item, durationMs, from, to, bins ->
+                item.localConfiguration?.uri?.let { uri ->
+                    trackAnalyzer.mixWaveform(item.mediaId, uri, durationMs / 1000.0, from, to, bins)
+                }
+            },
         )
         crossfade = controller
         controller.start()
@@ -1526,7 +1676,7 @@ class PlaybackService : MediaSessionService() {
         .setMediaSourceFactory(requireNotNull(mediaSourceFactory))
         .setLoadControl(farBufferingLoadControl())
         .setAudioAttributes(AUDIO_ATTRIBUTES, /* handleAudioFocus = */ ownsSession)
-        .setHandleAudioBecomingNoisy(ownsSession)
+        .setHandleAudioBecomingNoisy(ownsSession && !com.music.dhvani.data.settings.AppSettings.continueOnBluetoothDisconnect.value)
         // Back restarts the track once you're this far into it; only a
         // press before that steps to the previous one.
         .setMaxSeekToPreviousPositionMs(BACK_RESTARTS_AFTER_MS)
@@ -1553,6 +1703,27 @@ class PlaybackService : MediaSessionService() {
 
         if (isQualitySwap) {
             crossfade?.onQualitySwapAdopted(outgoing, incoming)
+        } else {
+            val nextItem = incoming.currentMediaItem
+            val nextId = nextItem?.mediaId
+            if (nextId != null && nextId != lastReportedPlayingId) {
+                lastReportedPlayingId = nextId
+                com.music.dhvani.ui.screens.PlaybackReportStore.startNewSession()
+                com.music.dhvani.ui.screens.PlaybackReportStore.record(
+                    eventType = "TRACK_SELECTED",
+                    severity = com.music.dhvani.ui.screens.PlaybackEventSeverity.INFO,
+                    title = nextItem.mediaMetadata.title?.toString(),
+                    description = "Automix / crossfade to next track",
+                    mediaId = nextId,
+                )
+                com.music.dhvani.ui.screens.PlaybackReportStore.record(
+                    eventType = "PLAYBACK_STARTED",
+                    severity = com.music.dhvani.ui.screens.PlaybackEventSeverity.SUCCESS,
+                    title = nextItem.mediaMetadata.title?.toString(),
+                    description = "Playback started successfully",
+                    mediaId = nextId,
+                )
+            }
         }
 
         outgoing.removeListener(playbackListener)
@@ -1991,7 +2162,7 @@ class PlaybackService : MediaSessionService() {
      */
     private fun setSessionOwner(target: ExoPlayer, owns: Boolean) {
         target.setAudioAttributes(AUDIO_ATTRIBUTES, /* handleAudioFocus = */ owns)
-        target.setHandleAudioBecomingNoisy(owns)
+        target.setHandleAudioBecomingNoisy(owns && !com.music.dhvani.data.settings.AppSettings.continueOnBluetoothDisconnect.value)
         if (target == player) {
             losslessWatchdogA.armed = owns
         } else if (target == spare) {
@@ -2591,6 +2762,13 @@ class PlaybackService : MediaSessionService() {
             val fallback = runCatching {
                 com.music.dhvani.data.innertube.Innertube.resolveStreamWithFallback(mediaId)
             }.getOrNull()
+            com.music.dhvani.ui.screens.PlaybackReportStore.record(
+                eventType = if (fallback != null) "SOURCE_RESOLVED" else "SOURCE_FAILED",
+                severity = if (fallback != null) com.music.dhvani.ui.screens.PlaybackEventSeverity.SUCCESS else com.music.dhvani.ui.screens.PlaybackEventSeverity.ERROR,
+                title = item.mediaMetadata.title?.toString(),
+                description = if (fallback != null) "Audio source resolved via fallback" else "Audio source resolution failed",
+                mediaId = mediaId,
+            )
 
             if (fallback != null) {
                 withContext(Dispatchers.Main) {
@@ -3563,10 +3741,7 @@ class PlaybackService : MediaSessionService() {
         // schedule a fourth.
         val ceiling = com.music.dhvani.data.settings.AppSettings.effectiveAudioQuality
         val preferredSource = com.music.dhvani.data.settings.AppSettings.preferredPlaybackSource.value
-        val wantsLosslessSetting = ceiling == com.music.dhvani.data.settings.AudioQuality.LOSSLESS ||
-            preferredSource == "LOSSLESS" ||
-            preferredSource.startsWith("builtin_addon_") ||
-            com.music.dhvani.data.sources.SourceRegistry.configs.value.any { it.id == preferredSource && it.kind.canServeLossless }
+        val wantsLosslessSetting = ceiling == com.music.dhvani.data.settings.AudioQuality.LOSSLESS
         val isExplicitManualForce = forceLossless || forceHighQuality || !targetSourceId.isNullOrBlank()
         if (isExplicitManualForce) {
             StreamChoice.allowSubstitutes(videoId)
@@ -3973,9 +4148,45 @@ class PlaybackService : MediaSessionService() {
      * better than it does — teardown, where the player is still nominally set to
      * play right up to the moment it is released.
      */
+    private var widgetLyricsTickerJob: kotlinx.coroutines.Job? = null
+    private var lastWidgetLyricKey: String? = null
+
+    private fun ensureWidgetLyricsTicker(playing: Boolean) {
+        if (!playing) {
+            widgetLyricsTickerJob?.cancel()
+            widgetLyricsTickerJob = null
+            return
+        }
+        if (widgetLyricsTickerJob?.isActive == true) return
+        widgetLyricsTickerJob = scope.launch {
+            while (isActive) {
+                kotlinx.coroutines.delay(500L)
+                val exoPlayer = player ?: break
+                if (!exoPlayer.isPlaying) break
+                val song = exoPlayer.currentMediaItem?.toSong() ?: continue
+                val cachedLyrics = com.music.dhvani.data.lyrics.LyricsRepository.getCached(song.videoId)?.lines.orEmpty()
+                if (cachedLyrics.isEmpty()) continue
+                val posMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+                val activeIdx = cachedLyrics.indexOfLast { it.timeMs <= posMs && it.text.isNotBlank() }.coerceAtLeast(0)
+                val key = "${song.videoId}#$activeIdx"
+                if (key != lastWidgetLyricKey) {
+                    lastWidgetLyricKey = key
+                    publishWidgetState()
+                }
+            }
+        }
+    }
+
     private fun publishWidgetState(playing: Boolean? = null) {
         val exoPlayer = player ?: return
         val song = exoPlayer.currentMediaItem?.toSong() ?: return
+        val cachedLyrics = com.music.dhvani.data.lyrics.LyricsRepository.getCached(song.videoId)?.lines.orEmpty()
+        val posMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+        val activeIdx = cachedLyrics.indexOfLast { it.timeMs <= posMs && it.text.isNotBlank() }.coerceAtLeast(0)
+        lastWidgetLyricKey = "${song.videoId}#$activeIdx"
+        val widgetLyrics = cachedLyrics.drop(activeIdx).filter { it.text.isNotBlank() }.take(4).map { it.text }
+        val isNowPlaying = playing ?: exoPlayer.playWhenReady
+        ensureWidgetLyricsTicker(isNowPlaying)
         MediaWidgetSnapshot.save(
             this,
             MediaWidgetSnapshot(
@@ -3984,12 +4195,17 @@ class PlaybackService : MediaSessionService() {
                 artist = song.artist,
                 artworkUrl = song.thumbnailUrl,
                 // playWhenReady, not isPlaying — see MediaWidgetSnapshot.isPlaying.
-                isPlaying = playing ?: exoPlayer.playWhenReady,
+                isPlaying = isNowPlaying,
                 hasPrevious = exoPlayer.hasPreviousMediaItem(),
                 hasNext = exoPlayer.hasNextMediaItem(),
+                lyric1 = widgetLyrics.getOrElse(0) { "" },
+                lyric2 = widgetLyrics.getOrElse(1) { "" },
+                lyric3 = widgetLyrics.getOrElse(2) { "" },
+                lyric4 = widgetLyrics.getOrElse(3) { "" },
             ),
         )
         MediaWidget.refresh(this)
+        com.music.dhvani.widget.PlaybackTile.refresh(this)
     }
 
     /**

@@ -156,6 +156,8 @@ import com.music.dhvani.data.settings.NowPlayingDefaultMode
 import com.music.dhvani.data.settings.DensityScale
 import com.music.dhvani.data.settings.MiniPlayerBackgroundStyle
 import com.music.dhvani.data.settings.PlayerBackgroundStyle
+import com.music.dhvani.data.settings.PlayerTheme
+import com.music.dhvani.ui.components.PillSegmentedControl
 import com.music.dhvani.data.settings.PlayerButtonsStyle
 import com.music.dhvani.data.settings.SliderStyle
 import com.music.dhvani.data.settings.ThemeMode
@@ -184,6 +186,7 @@ fun AppearanceSettingsScreen(
     val context = LocalContext.current
     val haptics = rememberHaptics()
     var currentAppIcon by remember { mutableStateOf(AppIconManager.getCurrentIcon(context)) }
+    var showAppIconSheet by remember { mutableStateOf(false) }
     val isSystemDark = isSystemInDarkTheme()
 
     val theme by AppSettings.themeMode.collectAsStateWithLifecycle()
@@ -200,6 +203,7 @@ fun AppearanceSettingsScreen(
 
     val sliderStyle by AppSettings.sliderStyle.collectAsStateWithLifecycle()
     val squigglySlider by AppSettings.squigglySlider.collectAsStateWithLifecycle()
+    val playerTheme by AppSettings.playerTheme.collectAsStateWithLifecycle()
     val playerBackgroundStyle by AppSettings.playerBackgroundStyle.collectAsStateWithLifecycle()
     val miniPlayerBackgroundStyle by AppSettings.miniPlayerBackgroundStyle.collectAsStateWithLifecycle()
     val playerButtonsStyle by AppSettings.playerButtonsStyle.collectAsStateWithLifecycle()
@@ -338,118 +342,157 @@ fun AppearanceSettingsScreen(
 
         // ── App Icon (Dynamic Launcher Switcher) ────────────────────────
         SettingsGroup(header = "App Icon") {
-            Column(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 12.dp),
+                    .clickable { showAppIconSheet = true }
+                    .padding(horizontal = ROW_INSET, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Row(
+                Icon(
+                    imageVector = Icons.Rounded.GridView,
+                    contentDescription = "App Icon",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(24.dp),
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "App Icon",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = currentAppIcon.title,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Text(
+                    text = "›",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        if (showAppIconSheet) {
+            androidx.compose.material3.ModalBottomSheet(
+                onDismissRequest = { showAppIconSheet = false },
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                dragHandle = { androidx.compose.material3.BottomSheetDefaults.DragHandle() },
+            ) {
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = ROW_INSET),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp)
+                        .padding(bottom = 28.dp),
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.GridView,
-                        contentDescription = "App Icon",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(24.dp),
+                    Text(
+                        text = "App Icon",
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
-                    Column {
-                        Text(
-                            text = "App Icon",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Text(
-                            text = "Choose custom launcher icon for your home screen",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Choose how Dhvani Music looks on your home screen.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(20.dp))
 
-                Spacer(modifier = Modifier.height(14.dp))
-
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = ROW_INSET),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    items(AppIcon.entries) { icon ->
-                        val isSelected = currentAppIcon == icon
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier
-                                .width(74.dp)
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                ) {
-                                    if (currentAppIcon != icon) {
-                                        val ok = AppIconManager.setIcon(context, icon)
-                                        if (ok) {
-                                            currentAppIcon = icon
-                                            haptics.play(Haptic.Select)
-                                            Toast.makeText(context, "App icon updated to ${icon.title}", Toast.LENGTH_SHORT).show()
-                                        }
-                                    }
-                                },
+                    AppIcon.entries.chunked(3).forEach { rowIcons ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(68.dp)
-                                    .clip(RoundedCornerShape(18.dp))
-                                    .then(
-                                        if (isSelected) {
-                                            Modifier.border(2.5.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(18.dp))
-                                        } else {
-                                            Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f), RoundedCornerShape(18.dp))
+                            rowIcons.forEach { icon ->
+                                val isSelected = currentAppIcon == icon
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null,
+                                        ) {
+                                            if (currentAppIcon != icon) {
+                                                val ok = AppIconManager.setIcon(context, icon)
+                                                if (ok) {
+                                                    currentAppIcon = icon
+                                                    haptics.play(Haptic.Select)
+                                                    Toast.makeText(context, "App icon updated to ${icon.title}", Toast.LENGTH_SHORT).show()
+                                                }
+                                            }
                                         }
-                                    ),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Image(
-                                    painter = painterResource(id = icon.previewRes),
-                                    contentDescription = icon.title,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                                if (isSelected) {
+                                        .padding(vertical = 8.dp, horizontal = 4.dp),
+                                ) {
                                     Box(
                                         modifier = Modifier
-                                            .align(Alignment.BottomEnd)
-                                            .padding(3.dp)
-                                            .size(18.dp)
-                                            .clip(CircleShape)
-                                            .background(MaterialTheme.colorScheme.primary),
+                                            .size(68.dp)
+                                            .clip(RoundedCornerShape(18.dp))
+                                            .then(
+                                                if (isSelected) {
+                                                    Modifier.border(2.5.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(18.dp))
+                                                } else {
+                                                    Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f), RoundedCornerShape(18.dp))
+                                                }
+                                            ),
                                         contentAlignment = Alignment.Center,
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Check,
-                                            contentDescription = "Selected",
-                                            tint = MaterialTheme.colorScheme.onPrimary,
-                                            modifier = Modifier.size(12.dp),
+                                        Image(
+                                            painter = painterResource(id = icon.previewRes),
+                                            contentDescription = icon.title,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize(),
                                         )
+                                        if (isSelected) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.BottomEnd)
+                                                    .padding(3.dp)
+                                                    .size(18.dp)
+                                                    .clip(CircleShape)
+                                                    .background(MaterialTheme.colorScheme.primary),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Check,
+                                                    contentDescription = "Selected",
+                                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                                    modifier = Modifier.size(12.dp),
+                                                )
+                                            }
+                                        }
                                     }
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Text(
+                                        text = icon.title,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
                                 }
                             }
-
-                            Spacer(modifier = Modifier.height(8.dp))
-
-                            Text(
-                                text = icon.title,
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
+                            repeat(3 - rowIcons.size) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
                         }
+                        Spacer(Modifier.height(10.dp))
                     }
+
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "The home screen picks up the new icon in a moment. If your launcher drops it from the home screen, add it again from the app drawer.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                    )
                 }
             }
         }
@@ -703,6 +746,18 @@ fun AppearanceSettingsScreen(
                     else -> sliderStyle.label
                 },
                 onClick = { showSliderStyleDialog = true },
+            )
+            RowDivider()
+            SettingsRow(
+                icon = Icons.Rounded.Style,
+                title = "Player theme",
+                subtitle = playerTheme.description,
+            )
+            PillSegmentedControl(
+                options = PlayerTheme.entries.map { it.label },
+                selectedIndex = PlayerTheme.entries.indexOf(playerTheme),
+                onSelect = { AppSettings.setPlayerTheme(PlayerTheme.entries[it]) },
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
             )
             RowDivider()
             SettingsRow(
